@@ -6,8 +6,10 @@ import { isMobileMode, isTouchDevice } from './device';
 import {
   AIPLAYER_SETTINGS,
   COIN_CONFIG,
+  COMBAT_CONFIG,
   LEVEL_CONFIG,
   PLAYER_SETTINGS,
+  getKillBountyCoins,
 } from './const';
 
 const container = document.getElementById('app');
@@ -148,8 +150,7 @@ const playerTank = new Tank(PLAYER_SETTINGS, 'player');
 {
   const x = ARENA_HALF_WIDTH - 4.5;
   const z = -(ARENA_HALF_DEPTH - 4.5);
-  playerTank.group.position.set(x, 0, z);
-  playerTank.group.rotation.y = Math.atan2(-x, -z); // 朝向战场中心
+  playerTank.setSpawnPoint(x, z, Math.atan2(-x, -z)); // 朝向战场中心
   scene.add(playerTank.group);
   playerTank.loadModel().catch((error: unknown) => {
     console.error('玩家坦克 FBX 模型加载失败，继续使用占位模型：', error);
@@ -165,6 +166,7 @@ interface Enemy {
   pathIndex: number;
   pathCoin: number | null;
   pathTimer: number;
+  fireCooldown: number;
   retargetTimer: number;
   reverseTimer: number;
   avoidTimer: number;
@@ -231,8 +233,7 @@ for (let i = 0; i < ENEMY_COUNT; i += 1) {
   const x = -ARENA_HALF_WIDTH + offsetX;
   const z = ARENA_HALF_DEPTH - offsetZ;
   const enemyTank = new Tank(AIPLAYER_SETTINGS, 'ai');
-  enemyTank.group.position.set(x, 0, z);
-  enemyTank.group.rotation.y = Math.atan2(-x, -z);
+  enemyTank.setSpawnPoint(x, z, Math.atan2(-x, -z));
   scene.add(enemyTank.group);
   allTanks.push(enemyTank);
   // AI 坦克使用方块坦克 OBJ 模型
@@ -247,6 +248,7 @@ for (let i = 0; i < ENEMY_COUNT; i += 1) {
     pathIndex: 0,
     pathCoin: null,
     pathTimer: 0,
+    fireCooldown: 0,
     retargetTimer: 0,
     reverseTimer: 0,
     avoidTimer: 0,
@@ -280,26 +282,51 @@ window.addEventListener('blur', () => {
 
 const pressed = (...codes: string[]): number => (codes.some((code) => keys.has(code)) ? 1 : 0);
 
-// ---------- 手机模式：虚拟摇杆 + 攻击按钮 ----------
+// ---------- 手机模式：大范围虚拟摇杆 + 攻击按钮 ----------
+const joystickZoneEl = document.getElementById('joystick-zone');
 const joystickEl = document.getElementById('joystick');
 const joystickKnobEl = document.getElementById('joystick-knob');
 const attackBtnEl = document.getElementById('attack-btn');
 
+const JOYSTICK_KNOB_RADIUS = 25;
 let joystickPointerId: number | null = null;
+let joystickOriginX = 0;
+let joystickOriginY = 0;
 let joystickX = 0;
 let joystickY = 0;
 let mobileAttackHeld = false;
 
-function setJoystickFromPointer(clientX: number, clientY: number): void {
+/** 自动瞄准目标选择模式：距离最近 / 血量最少 */
+type AimTargetMode = 'nearest' | 'lowest-hp';
+let aimTargetMode: AimTargetMode = 'nearest';
+
+/** 手指按下：摇杆底座移动到触点位置（拖动时底座跟随起点，松手后回到左下角默认位置） */
+function beginJoystick(clientX: number, clientY: number): void {
+  if (!joystickEl) {
+    return;
+  }
+  const defaultCenterX = joystickEl.offsetLeft + joystickEl.offsetWidth / 2;
+  const defaultCenterY = joystickEl.offsetTop + joystickEl.offsetHeight / 2;
+  joystickOriginX = clientX;
+  joystickOriginY = clientY;
+  joystickEl.style.transform = `translate(${(clientX - defaultCenterX).toFixed(1)}px, ${(clientY - defaultCenterY).toFixed(1)}px)`;
+  joystickX = 0;
+  joystickY = 0;
+  if (joystickKnobEl) {
+    joystickKnobEl.style.transform = 'translate(0px, 0px)';
+  }
+}
+
+function updateJoystickFromPointer(clientX: number, clientY: number): void {
   if (!joystickEl || !joystickKnobEl) {
     return;
   }
-  const rect = joystickEl.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const maxRadius = rect.width * 0.3;
-  let dx = clientX - cx;
-  let dy = clientY - cy;
+  const maxRadius = Math.max(
+    24,
+    joystickEl.offsetWidth / 2 - JOYSTICK_KNOB_RADIUS,
+  );
+  let dx = clientX - joystickOriginX;
+  let dy = clientY - joystickOriginY;
   const dist = Math.hypot(dx, dy);
   if (dist > maxRadius) {
     dx = (dx / dist) * maxRadius;
@@ -322,7 +349,12 @@ function resetJoystick(): void {
   joystickX = 0;
   joystickY = 0;
   joystickEl?.classList.remove('active');
+  if (joystickEl) {
+    // 清除拖动偏移，CSS 过渡会让底座平滑回到左下角默认位置
+    joystickEl.style.transform = '';
+  }
   if (joystickKnobEl) {
+    // 旋钮回到默认中心
     joystickKnobEl.style.transform = 'translate(0px, 0px)';
   }
 }
@@ -333,36 +365,36 @@ function resetMobileControls(): void {
   attackBtnEl?.classList.remove('pressed');
 }
 
-if (joystickEl) {
-  joystickEl.addEventListener('pointerdown', (event) => {
+if (joystickZoneEl) {
+  joystickZoneEl.addEventListener('pointerdown', (event) => {
     if (!document.documentElement.classList.contains('is-mobile')) {
       return;
     }
     event.preventDefault();
     joystickPointerId = event.pointerId;
-    joystickEl.classList.add('active');
-    joystickEl.setPointerCapture(event.pointerId);
-    setJoystickFromPointer(event.clientX, event.clientY);
+    joystickEl?.classList.add('active');
+    joystickZoneEl.setPointerCapture(event.pointerId);
+    beginJoystick(event.clientX, event.clientY);
   });
-  joystickEl.addEventListener('pointermove', (event) => {
+  joystickZoneEl.addEventListener('pointermove', (event) => {
     if (joystickPointerId !== event.pointerId) {
       return;
     }
     event.preventDefault();
-    setJoystickFromPointer(event.clientX, event.clientY);
+    updateJoystickFromPointer(event.clientX, event.clientY);
   });
   const endJoystick = (event: PointerEvent): void => {
     if (joystickPointerId !== event.pointerId) {
       return;
     }
-    if (joystickEl.hasPointerCapture(event.pointerId)) {
-      joystickEl.releasePointerCapture(event.pointerId);
+    if (joystickZoneEl.hasPointerCapture(event.pointerId)) {
+      joystickZoneEl.releasePointerCapture(event.pointerId);
     }
     resetJoystick();
   };
-  joystickEl.addEventListener('pointerup', endJoystick);
-  joystickEl.addEventListener('pointercancel', endJoystick);
-  joystickEl.addEventListener('lostpointercapture', () => {
+  joystickZoneEl.addEventListener('pointerup', endJoystick);
+  joystickZoneEl.addEventListener('pointercancel', endJoystick);
+  joystickZoneEl.addEventListener('lostpointercapture', () => {
     if (joystickPointerId !== null) {
       resetJoystick();
     }
@@ -605,12 +637,35 @@ function endPan(event: PointerEvent): void {
 canvas.addEventListener('pointerup', endPan);
 canvas.addEventListener('pointercancel', endPan);
 
+// 桌面鼠标瞄准：记录鼠标在画布上的位置，每帧换算成地面瞄准点
+let mouseAimActive = false;
+let mouseAimClientX = 0;
+let mouseAimClientY = 0;
+
+canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerType === 'touch' || isMobileLayout()) {
+    return;
+  }
+  mouseAimActive = true;
+  mouseAimClientX = event.clientX;
+  mouseAimClientY = event.clientY;
+});
+canvas.addEventListener('pointerleave', () => {
+  if (!isMobileLayout()) {
+    mouseAimActive = false;
+  }
+});
+
 // ---------- 炮弹与爆炸特效 ----------
 interface Shell {
   mesh: THREE.Mesh;
   velocity: THREE.Vector3;
   life: number;
+  owner: Tank;
+  damage: number;
 }
+
+const TANK_HIT_RADIUS = 1.9;
 
 interface Burst {
   mesh: THREE.Mesh;
@@ -630,13 +685,19 @@ const shellMat = new THREE.MeshStandardMaterial({
 const burstGeo = new THREE.SphereGeometry(0.5, 16, 12);
 const BURST_DURATION = 0.35;
 
-function fireShell(): void {
-  const shot = playerTank.fire();
+function fireShell(owner: Tank = playerTank): void {
+  const shot = owner.fire();
   const mesh = new THREE.Mesh(shellGeo, shellMat);
   mesh.position.copy(shot.origin);
   mesh.castShadow = true;
   scene.add(mesh);
-  shells.push({ mesh, velocity: shot.direction.multiplyScalar(42), life: 1.8 });
+  shells.push({
+    mesh,
+    velocity: shot.direction.multiplyScalar(42),
+    life: 1.8,
+    owner,
+    damage: owner.damage,
+  });
 }
 
 function spawnBurst(position: THREE.Vector3): void {
@@ -669,7 +730,7 @@ const TANK_SEPARATION = 3.1;
 // 坦克之间的圆形碰撞检测（只阻挡移动，不做攻击）
 function hitsOtherTank(self: Tank, position: THREE.Vector3): boolean {
   for (const other of allTanks) {
-    if (other === self) {
+    if (other === self || !other.isAlive) {
       continue;
     }
     const dx = position.x - other.group.position.x;
@@ -738,11 +799,55 @@ const leaderboardEl = document.getElementById('leaderboard');
 const playerTeamCoinsEl = document.getElementById('player-team-coins');
 const aiTeamCoinsEl = document.getElementById('ai-team-coins');
 const timerEl = document.getElementById('game-timer');
+const fpsEl = document.getElementById('fps-value');
+const frameTimeEl = document.getElementById('frame-time-value');
 const detailPanelEl = document.getElementById('tank-detail');
+const respawnToastEl = document.getElementById('respawn-toast');
+const gameOverEl = document.getElementById('game-over');
+const gameOverTitleEl = document.getElementById('game-over-title');
+const gameOverResultEl = document.getElementById('game-over-result');
+const gameOverStatsEl = document.getElementById('game-over-stats');
+const gameOverRestartEl = document.getElementById('game-over-restart');
+const settingsToggleEl = document.getElementById('settings-toggle');
+const settingsPanelEl = document.getElementById('settings-panel');
+const settingsCloseEl = document.getElementById('settings-close');
+const aimOptionEls = document.querySelectorAll<HTMLButtonElement>('.settings-option');
+let settingsOpen = false;
+
+let gameOver = false;
 
 let selectedTankName: string | null = null;
 let elapsedTime = 0;
 let lastTimerSecond = -1;
+let fpsFrames = 0;
+let fpsElapsed = 0;
+
+/** 统计并刷新 FPS 与帧时间（约每 0.4 秒更新一次） */
+function updatePerformanceStats(rawDt: number): void {
+  if (!Number.isFinite(rawDt) || rawDt <= 0) {
+    return;
+  }
+  // 切后台/卡顿超过 1 秒的帧不计入平均
+  if (rawDt > 1) {
+    fpsFrames = 0;
+    fpsElapsed = 0;
+    return;
+  }
+  fpsFrames += 1;
+  fpsElapsed += rawDt;
+  if (fpsElapsed >= 0.4) {
+    const fps = fpsFrames / fpsElapsed;
+    const frameMs = (fpsElapsed / fpsFrames) * 1000;
+    if (fpsEl) {
+      fpsEl.textContent = String(Math.round(fps));
+    }
+    if (frameTimeEl) {
+      frameTimeEl.textContent = frameMs.toFixed(1);
+    }
+    fpsFrames = 0;
+    fpsElapsed = 0;
+  }
+}
 
 function updateGameTimer(dt: number): void {
   elapsedTime += dt;
@@ -830,8 +935,14 @@ function updateTankHud(): void {
       const expText = tank.isMaxLevel
         ? '已满级'
         : `${Math.floor(tank.exp)} / ${tank.expToNext}`;
+      const alive = tank.isAlive;
+      const footHtml = alive
+        ? `<span>击杀 ${tank.kills} · 经验 ${expText}</span><span class="coin-wallet">金币 ${tank.coins}</span>`
+        : tank.eliminated
+          ? `<span>击杀 ${tank.kills} · 已淘汰</span><span class="eliminated-text">满级不再复活</span>`
+          : `<span>击杀 ${tank.kills} · 已击毁</span><span class="respawn-count" data-respawn="${label.name}">${tank.respawnTimer.toFixed(1)}s 后复活</span>`;
       return `
-        <li class="${label.isPlayer ? 'is-player' : ''}${label.name === selectedTankName ? ' is-selected' : ''}" data-tank="${label.name}" title="点击查看详细信息">
+        <li class="${label.isPlayer ? 'is-player' : ''}${label.name === selectedTankName ? ' is-selected' : ''}${alive ? '' : ' is-dead'}" data-tank="${label.name}" title="点击查看详细信息">
           <div class="row-head">
             <span class="rank">${index + 1}</span>
             <span class="name">${label.name}</span>
@@ -843,8 +954,7 @@ function updateTankHud(): void {
             <div class="tick-marks"></div>
           </div>
           <div class="row-foot">
-            <span>经验 ${expText}</span>
-            <span class="coin-wallet">金币 ${tank.coins}</span>
+            ${footHtml}
           </div>
         </li>`;
     })
@@ -853,6 +963,95 @@ function updateTankHud(): void {
   // 选中坦克的属性随等级/经验/金币变化实时刷新
   renderTankDetail();
 }
+
+/** 复活倒计时文本刷新（只改文字，不重建列表，避免影响点击） */
+function updateRespawnCountdowns(): void {
+  for (const el of document.querySelectorAll<HTMLElement>('.respawn-count')) {
+    const name = el.dataset.respawn;
+    const label = tankLabels.find((item) => item.name === name);
+    if (label) {
+      el.textContent = `${Math.max(0, label.tank.respawnTimer).toFixed(1)}s 后复活`;
+    }
+  }
+  const detailChip = document.querySelector<HTMLElement>('.detail-respawn-chip');
+  if (detailChip) {
+    const label = tankLabels.find((item) => item.name === selectedTankName);
+    if (label) {
+      detailChip.textContent = `复活中 ${Math.max(0, label.tank.respawnTimer).toFixed(1)}s`;
+    }
+  }
+  if (respawnToastEl) {
+    if (!playerTank.isAlive) {
+      respawnToastEl.hidden = false;
+      respawnToastEl.textContent = playerTank.eliminated
+        ? '坦克已被击毁 · 已满级，不再复活'
+        : `坦克已被击毁 · ${Math.max(0, playerTank.respawnTimer).toFixed(1)} 秒后复活`;
+    } else {
+      respawnToastEl.hidden = true;
+    }
+  }
+}
+
+function anyTankRespawning(): boolean {
+  return allTanks.some(
+    (tank) => !tank.isAlive && !tank.eliminated && tank.respawnTimer > 0,
+  );
+}
+
+/** 某一方是否已被全部消灭（没有存活坦克，也没有等待复活的坦克） */
+function isTeamDefeated(team: 'player' | 'ai'): boolean {
+  let hasMember = false;
+  for (const tank of allTanks) {
+    if (tank.team !== team) {
+      continue;
+    }
+    hasMember = true;
+    if (tank.isAlive || (!tank.eliminated && tank.respawnTimer > 0)) {
+      return false;
+    }
+  }
+  return hasMember;
+}
+
+function showGameOver(team: 'player' | 'ai'): void {
+  if (gameOver) {
+    return;
+  }
+  gameOver = true;
+  resetMobileControls();
+  aimMarker.visible = false;
+
+  const playerWon = team === 'player';
+  if (gameOverTitleEl) {
+    gameOverTitleEl.textContent = playerWon ? '胜利' : '游戏结束';
+  }
+  if (gameOverResultEl) {
+    gameOverResultEl.textContent = playerWon ? '玩家队获胜！' : 'AI 队获胜！';
+  }
+  if (gameOverStatsEl) {
+    const timeText = timerEl?.textContent ?? '00:00';
+    const aiAlive = enemies.filter((enemy) => enemy.tank.isAlive).length;
+    gameOverStatsEl.textContent = `对局时间 ${timeText} · 玩家击杀 ${playerTank.kills} · 玩家金币 ${playerTank.coins} · AI 存活 ${aiAlive}`;
+  }
+  if (gameOverEl) {
+    gameOverEl.hidden = false;
+  }
+}
+
+function checkGameOver(): void {
+  if (gameOver) {
+    return;
+  }
+  if (isTeamDefeated('ai')) {
+    showGameOver('player');
+  } else if (isTeamDefeated('player')) {
+    showGameOver('ai');
+  }
+}
+
+gameOverRestartEl?.addEventListener('click', () => {
+  window.location.reload();
+});
 
 // ---------- 点击右侧列表查看坦克详细信息 ----------
 function positionDetailPanel(): void {
@@ -907,7 +1106,8 @@ function renderTankDetail(): void {
     <div class="detail-level-row">
       <span class="detail-tags">
         <span class="level-tag">Lv.${tank.level}</span>
-        ${tank.hidden ? '<span class="hidden-chip">隐蔽中</span>' : ''}
+        ${tank.isAlive && tank.hidden ? '<span class="hidden-chip">隐蔽中</span>' : ''}
+        ${!tank.isAlive ? (tank.eliminated ? '<span class="respawn-chip detail-eliminated-chip">已淘汰</span>' : `<span class="respawn-chip detail-respawn-chip">复活中 ${tank.respawnTimer.toFixed(1)}s</span>`) : ''}
       </span>
       <span class="detail-hp-text">生命 ${Math.ceil(tank.hp)} / ${tank.maxHp}</span>
     </div>
@@ -937,6 +1137,11 @@ function renderTankDetail(): void {
       <div class="detail-exp-head"><span>升级经验</span><span>${expText}</span></div>
       <div class="exp-bar"><div class="exp-fill" style="width:${expPct.toFixed(1)}%"></div></div>
     </div>
+    <div class="detail-bounty">
+      <span>击杀 <b>${tank.kills}</b></span>
+      <span>连续阵亡 <b>${tank.deathStreak}</b> 次</span>
+      <span>下次赏金 <b>${getKillBountyCoins(tank.deathStreak + 1)}</b> 金币</span>
+    </div>
     <div class="detail-team-note">${
       isPlayerTeam
         ? '玩家单人成队：吃金币的金币与经验只归自己'
@@ -964,6 +1169,8 @@ leaderboardEl?.addEventListener('click', (event) => {
   const name = row.dataset.tank ?? null;
   // 再次点击同一行可收起详情
   selectedTankName = selectedTankName === name ? null : name;
+  // 打开坦克详情时收起设置弹窗
+  setSettingsOpen(false);
   refreshTankSelection();
 });
 
@@ -997,6 +1204,9 @@ function applyLeaderboardCollapse(collapsed: boolean): void {
     // 折叠列表时一并收起坦克详情
     selectedTankName = null;
     refreshTankSelection();
+  }
+  if (settingsOpen) {
+    positionSettingsPanel();
   }
 }
 
@@ -1037,6 +1247,61 @@ leaderboardToggleEl?.addEventListener('click', () => {
   applyLeaderboardCollapse(!leaderboardCollapsed);
 });
 
+// ---------- 设置弹窗：自动瞄准目标选择（距离最近 / 血量最少） ----------
+function positionSettingsPanel(): void {
+  if (!settingsPanelEl || !leaderboardPanelEl) {
+    return;
+  }
+  const rect = leaderboardPanelEl.getBoundingClientRect();
+  settingsPanelEl.style.top = `${Math.max(12, Math.round(rect.top))}px`;
+  settingsPanelEl.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.left + 10))}px`;
+}
+
+function setSettingsOpen(open: boolean): void {
+  settingsOpen = open;
+  if (settingsPanelEl) {
+    settingsPanelEl.hidden = !open;
+    if (open) {
+      positionSettingsPanel();
+    }
+  }
+  settingsToggleEl?.classList.toggle('active', open);
+  settingsToggleEl?.setAttribute('aria-expanded', String(open));
+  if (open && selectedTankName !== null) {
+    // 打开设置时收起坦克详情，避免两个弹窗重叠
+    selectedTankName = null;
+    refreshTankSelection();
+  }
+}
+
+settingsToggleEl?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setSettingsOpen(!settingsOpen);
+});
+
+settingsCloseEl?.addEventListener('click', () => {
+  setSettingsOpen(false);
+});
+
+aimOptionEls.forEach((button) => {
+  button.addEventListener('click', () => {
+    const mode: AimTargetMode =
+      button.dataset.aimMode === 'lowest-hp' ? 'lowest-hp' : 'nearest';
+    aimTargetMode = mode;
+    for (const option of aimOptionEls) {
+      const active = option === button;
+      option.classList.toggle('active', active);
+      option.setAttribute('aria-checked', String(active));
+    }
+  });
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape' && settingsOpen) {
+    setSettingsOpen(false);
+  }
+});
+
 const labelAnchor = new THREE.Vector3();
 
 function updateTankLabels(): void {
@@ -1049,6 +1314,7 @@ function updateTankLabels(): void {
       )
       .project(camera);
     const visible =
+      label.tank.isAlive &&
       labelAnchor.z > -1 &&
       labelAnchor.z < 1 &&
       Math.abs(labelAnchor.x) <= 0.98 &&
@@ -1085,6 +1351,9 @@ function findCoinSpot(): { x: number; z: number } | null {
       continue;
     }
     for (const otherTank of allTanks) {
+      if (!otherTank.isAlive) {
+        continue;
+      }
       if (
         Math.hypot(
           x - otherTank.group.position.x,
@@ -1130,8 +1399,8 @@ for (const coin of coins) {
   }
 }
 
-// ---------- 吃金币奖励上浮提示（金币图标 + 黄字；队友显示较小的助攻提示） ----------
-interface RewardFloat {
+// ---------- 上浮提示（金币奖励 / 伤害数字） ----------
+interface FloatingPopup {
   el: HTMLDivElement;
   world: THREE.Vector3;
   age: number;
@@ -1139,7 +1408,8 @@ interface RewardFloat {
   drift: number;
 }
 
-const rewardFloats: RewardFloat[] = [];
+const rewardFloats: FloatingPopup[] = [];
+const damageFloats: FloatingPopup[] = [];
 const rewardAnchor = new THREE.Vector3();
 
 function spawnRewardFloat(
@@ -1175,14 +1445,38 @@ function spawnRewardFloat(
   });
 }
 
-function updateRewardFloats(dt: number): void {
-  for (let i = rewardFloats.length - 1; i >= 0; i -= 1) {
-    const popup = rewardFloats[i];
+function spawnDamageFloat(tank: Tank, amount: number, killed: boolean): void {
+  if (!labelLayer) {
+    return;
+  }
+  const el = document.createElement('div');
+  el.className = killed ? 'damage-pop kill' : 'damage-pop';
+  el.textContent = killed ? `-${amount} 击毁!` : `-${amount}`;
+  el.style.display = 'none';
+  labelLayer.appendChild(el);
+
+  const pos = tank.group.position;
+  damageFloats.push({
+    el,
+    world: new THREE.Vector3(
+      pos.x + (Math.random() - 0.5) * 0.4,
+      tank.team === 'player' ? 3.9 : 2.9,
+      pos.z + (Math.random() - 0.5) * 0.4,
+    ),
+    age: 0,
+    duration: killed ? 1.15 : 0.9,
+    drift: (Math.random() - 0.5) * 16,
+  });
+}
+
+function updateFloatingPopups(list: FloatingPopup[], dt: number): void {
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const popup = list[i];
     popup.age += dt;
     const t = popup.age / popup.duration;
     if (t >= 1) {
       popup.el.remove();
-      rewardFloats.splice(i, 1);
+      list.splice(i, 1);
       continue;
     }
 
@@ -1226,8 +1520,18 @@ function updateRewardFloats(dt: number): void {
   }
 }
 
+function pulseLevelUp(tank: Tank): void {
+  const label = tankLabels.find((item) => item.tank === tank);
+  if (label) {
+    label.el.classList.remove('level-up');
+    void label.el.offsetWidth; // 重启动画
+    label.el.classList.add('level-up');
+  }
+  spawnBurst(new THREE.Vector3(tank.group.position.x, 1.3, tank.group.position.z));
+}
+
 function collectCoin(coin: Coin, collector: Tank): void {
-  if (!coin.active) {
+  if (!coin.active || !collector.isAlive) {
     return;
   }
   coin.active = false;
@@ -1235,7 +1539,7 @@ function collectCoin(coin: Coin, collector: Tank): void {
   coin.respawnTimer = COIN_RESPAWN_DELAY;
 
   // 金币奖励：拾取者 +10 金币 +100 经验；
-  // 同队队友（AI 队的另外 4 辆 AI）各 +1 金币 +10 经验；玩家队只有自己
+  // 同队存活队友（AI 队的另外 4 辆 AI）各 +1 金币 +10 经验；玩家队只有自己
   const leveledUpTanks: Tank[] = [];
 
   collector.addCoins(COIN_CONFIG.SELF_COINS);
@@ -1245,7 +1549,7 @@ function collectCoin(coin: Coin, collector: Tank): void {
   }
 
   for (const teammate of allTanks) {
-    if (teammate === collector || teammate.team !== collector.team) {
+    if (teammate === collector || teammate.team !== collector.team || !teammate.isAlive) {
       continue;
     }
     teammate.addCoins(COIN_CONFIG.TEAMMATE_COINS);
@@ -1263,14 +1567,210 @@ function collectCoin(coin: Coin, collector: Tank): void {
   updateTankHud();
 
   for (const tank of leveledUpTanks) {
-    const label = tankLabels.find((item) => item.tank === tank);
-    if (label) {
-      label.el.classList.remove('level-up');
-      void label.el.offsetWidth; // 重启动画
-      label.el.classList.add('level-up');
-    }
-    spawnBurst(new THREE.Vector3(tank.group.position.x, 1.3, tank.group.position.z));
+    pulseLevelUp(tank);
   }
+}
+
+// ---------- 战斗结算：伤害 / 击毁 / 击杀奖励 / 复活 ----------
+function grantKillRewards(killer: Tank, bountyCoins: number): void {
+  const leveledUpTanks: Tank[] = [];
+
+  killer.addCoins(bountyCoins);
+  spawnRewardFloat(killer, bountyCoins, COMBAT_CONFIG.KILL_EXP, false);
+  if (killer.gainExp(COMBAT_CONFIG.KILL_EXP)) {
+    leveledUpTanks.push(killer);
+  }
+  // 完成击杀后，击杀者的连续阵亡次数清零
+  killer.deathStreak = 0;
+
+  for (const teammate of allTanks) {
+    if (teammate === killer || teammate.team !== killer.team || !teammate.isAlive) {
+      continue;
+    }
+    teammate.addCoins(COMBAT_CONFIG.KILL_TEAMMATE_COINS);
+    spawnRewardFloat(
+      teammate,
+      COMBAT_CONFIG.KILL_TEAMMATE_COINS,
+      COMBAT_CONFIG.KILL_TEAMMATE_EXP,
+      true,
+    );
+    if (teammate.gainExp(COMBAT_CONFIG.KILL_TEAMMATE_EXP)) {
+      leveledUpTanks.push(teammate);
+    }
+  }
+
+  for (const tank of leveledUpTanks) {
+    pulseLevelUp(tank);
+  }
+}
+
+function destroyTank(target: Tank, killer: Tank): void {
+  if (target.respawnTimer > 0) {
+    return;
+  }
+  target.hp = 0;
+  // 连续阵亡次数 +1，并按次数从赏金数组取本次击毁的金币奖励
+  target.deathStreak += 1;
+  const bountyCoins = getKillBountyCoins(target.deathStreak);
+  // 满级坦克被击毁后不再复活（永久淘汰）；未满级 5 秒后复活
+  target.eliminated = target.isMaxLevel;
+  target.respawnTimer = target.eliminated ? 0 : COMBAT_CONFIG.RESPAWN_TIME;
+  target.group.visible = false;
+
+  const label = tankLabels.find((item) => item.tank === target);
+  if (label) {
+    label.el.style.display = 'none';
+    label.el.classList.remove('hidden');
+  }
+
+  if (target === playerTank) {
+    playerMarker.visible = false;
+    aimMarker.visible = false;
+    resetMobileControls();
+    mouseAimActive = false;
+  } else {
+    const enemy = enemies.find((item) => item.tank === target);
+    if (enemy) {
+      enemy.targetCoin = null;
+      enemy.path = null;
+      enemy.pathCoin = null;
+      enemy.pathIndex = 0;
+      enemy.pathTimer = 0;
+      enemy.retargetTimer = 0;
+      enemy.avoidTimer = 0;
+      enemy.reverseTimer = 0;
+      enemy.fireCooldown = 0;
+    }
+  }
+
+  if (killer !== target) {
+    killer.kills += 1;
+    grantKillRewards(killer, bountyCoins);
+  }
+
+  updateTankHud();
+  updateRespawnCountdowns();
+  checkGameOver();
+}
+
+function applyShellHit(target: Tank, shell: Shell): void {
+  const actual = target.takeHit(shell.damage);
+  if (actual <= 0) {
+    return;
+  }
+  const killed = target.hp <= 0;
+  spawnDamageFloat(target, actual, killed);
+  if (killed) {
+    destroyTank(target, shell.owner);
+  } else {
+    updateTankHud();
+  }
+}
+
+function findFreeRespawnPoint(tank: Tank): { x: number; z: number } {
+  const offsets: Array<[number, number]> = [
+    [0, 0],
+    [3, 0],
+    [-3, 0],
+    [0, 3],
+    [0, -3],
+    [3, 3],
+    [-3, 3],
+    [3, -3],
+    [-3, -3],
+    [6, 0],
+    [-6, 0],
+    [0, 6],
+    [0, -6],
+  ];
+  const probe = new THREE.Vector3();
+  for (const [dx, dz] of offsets) {
+    const x = tank.spawnX + dx;
+    const z = tank.spawnZ + dz;
+    if (
+      Math.abs(x) > ARENA_HALF_WIDTH - 1.9 ||
+      Math.abs(z) > ARENA_HALF_DEPTH - 1.9 ||
+      terrain.collidesTank(x, z)
+    ) {
+      continue;
+    }
+    probe.set(x, 0, z);
+    if (hitsOtherTank(tank, probe)) {
+      continue;
+    }
+    return { x, z };
+  }
+  return { x: tank.spawnX, z: tank.spawnZ };
+}
+
+function updateRespawns(dt: number): void {
+  for (const tank of allTanks) {
+    if (tank.isAlive || tank.respawnTimer <= 0) {
+      continue;
+    }
+    tank.respawnTimer -= dt;
+    if (tank.respawnTimer > 0) {
+      continue;
+    }
+
+    const spot = findFreeRespawnPoint(tank);
+    tank.group.position.set(spot.x, 0, spot.z);
+    tank.group.rotation.y = tank.spawnYaw;
+    tank.respawn();
+    tank.group.visible = true;
+
+    if (tank === playerTank) {
+      playerMarker.visible = true;
+      if (mobileMode) {
+        mobileCameraReady = false; // 手机镜头直接切回玩家
+      }
+    } else {
+      const enemy = enemies.find((item) => item.tank === tank);
+      if (enemy) {
+        enemy.fireCooldown = 0;
+      }
+    }
+
+    spawnBurst(new THREE.Vector3(spot.x, 1.3, spot.z));
+    updateTankHud();
+    updateRespawnCountdowns();
+  }
+}
+
+/** 手机模式自动瞄准：优先最近且视线可见的存活敌方坦克 */
+function findMobileAimTarget(): Tank | null {
+  if (!playerTank.isAlive) {
+    return null;
+  }
+  const px = playerTank.group.position.x;
+  const pz = playerTank.group.position.z;
+  let best: Tank | null = null;
+  let bestScore = Infinity;
+  for (const tank of allTanks) {
+    if (tank.team === playerTank.team || !tank.isAlive) {
+      continue;
+    }
+    const dist = Math.hypot(tank.group.position.x - px, tank.group.position.z - pz);
+    if (dist > COMBAT_CONFIG.MOBILE_AIM_RANGE) {
+      continue;
+    }
+    const visible = terrain.hasLineOfSight(
+      px,
+      pz,
+      tank.group.position.x,
+      tank.group.position.z,
+    );
+    // 两种模式：距离最近（有视线优先）/ 血量最少（有视线优先，血量相近时选更近的）
+    const score =
+      aimTargetMode === 'lowest-hp'
+        ? tank.hp + (visible ? 0 : 120) + dist * 0.01
+        : dist + (visible ? 0 : 12);
+    if (score < bestScore) {
+      bestScore = score;
+      best = tank;
+    }
+  }
+  return best;
 }
 
 function updateCoins(dt: number): void {
@@ -1290,17 +1790,21 @@ function updateCoins(dt: number): void {
     coin.group.rotation.y += dt * 2.6;
     coin.group.position.y = 1.12 + Math.sin(coin.phase * 2.4) * 0.16;
 
-    // 玩家拾取
+    // 玩家拾取（存活时）
     if (
+      playerTank.isAlive &&
       Math.hypot(playerTank.group.position.x - coin.x, playerTank.group.position.z - coin.z) <
-      COIN_PICKUP_RADIUS
+        COIN_PICKUP_RADIUS
     ) {
       collectCoin(coin, playerTank);
       continue;
     }
 
-    // 敌方坦克拾取
+    // 敌方坦克拾取（存活时）
     for (const enemy of enemies) {
+      if (!enemy.tank.isAlive) {
+        continue;
+      }
       if (
         Math.hypot(
           enemy.tank.group.position.x - coin.x,
@@ -1315,6 +1819,138 @@ function updateCoins(dt: number): void {
 }
 
 updateTankHud();
+
+// ---------- 左上角小地图弹窗 ----------
+const minimapToggleEl = document.getElementById('minimap-toggle');
+const minimapPanelEl = document.getElementById('minimap-panel');
+const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
+const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+let minimapOpen = false;
+
+function drawMinimap(): void {
+  if (!minimapOpen || !minimapCtx || !minimapCanvas) {
+    return;
+  }
+  const ctx = minimapCtx;
+  const W = minimapCanvas.width;
+  const H = minimapCanvas.height;
+  // 世界坐标映射：+X 对应画面左侧、+Z 对应画面上方（与游戏俯视镜头一致）
+  const toU = (x: number): number =>
+    ((ARENA_HALF_WIDTH - x) / (ARENA_HALF_WIDTH * 2)) * W;
+  const toV = (z: number): number =>
+    ((ARENA_HALF_DEPTH - z) / (ARENA_HALF_DEPTH * 2)) * H;
+  const scaleX = W / (ARENA_HALF_WIDTH * 2);
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#1c2636';
+  ctx.fillRect(0, 0, W, H);
+
+  // 网格
+  ctx.strokeStyle = 'rgba(120, 144, 184, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let gx = -ARENA_HALF_WIDTH + 8; gx < ARENA_HALF_WIDTH; gx += 8) {
+    const u = toU(gx);
+    ctx.moveTo(u, 0);
+    ctx.lineTo(u, H);
+  }
+  for (let gz = -ARENA_HALF_DEPTH + 8; gz < ARENA_HALF_DEPTH; gz += 8) {
+    const v = toV(gz);
+    ctx.moveTo(0, v);
+    ctx.lineTo(W, v);
+  }
+  ctx.stroke();
+
+  // 草丛
+  for (const bush of terrain.bushes) {
+    ctx.beginPath();
+    ctx.arc(toU(bush.x), toV(bush.z), bush.radius * scaleX, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(63, 135, 87, 0.55)';
+    ctx.fill();
+  }
+
+  // 石墙 / 未破坏木箱
+  for (const block of terrain.blocks) {
+    if (!block.active) {
+      continue;
+    }
+    const u0 = toU(block.box.max.x);
+    const u1 = toU(block.box.min.x);
+    const v0 = toV(block.box.max.z);
+    const v1 = toV(block.box.min.z);
+    ctx.fillStyle = block.kind === 'stone' ? '#7d8a9c' : '#8a5a2c';
+    ctx.fillRect(u0, v0, Math.max(2, u1 - u0), Math.max(2, v1 - v0));
+  }
+
+  // 金币
+  ctx.fillStyle = '#ffd166';
+  for (const coin of coins) {
+    if (!coin.active) {
+      continue;
+    }
+    ctx.beginPath();
+    ctx.arc(toU(coin.x), toV(coin.z), 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 坦克：我方（玩家/队友）青色三角，敌人红粉色三角，尖端为朝向
+  for (const tank of allTanks) {
+    if (!tank.isAlive) {
+      continue;
+    }
+    const u = toU(tank.group.position.x);
+    const v = toV(tank.group.position.z);
+    const yaw = tank.group.rotation.y;
+    const fx = -Math.sin(yaw);
+    const fy = -Math.cos(yaw);
+    const px = -fy;
+    const py = fx;
+    const isAlly = tank.team === playerTank.team;
+    const isPlayer = tank === playerTank;
+    const size = isPlayer ? 10 : 8;
+
+    ctx.beginPath();
+    ctx.moveTo(u + fx * size, v + fy * size);
+    ctx.lineTo(
+      u - fx * size * 0.65 + px * size * 0.65,
+      v - fy * size * 0.65 + py * size * 0.65,
+    );
+    ctx.lineTo(
+      u - fx * size * 0.65 - px * size * 0.65,
+      v - fy * size * 0.65 - py * size * 0.65,
+    );
+    ctx.closePath();
+    ctx.fillStyle = isAlly ? '#4de3ff' : '#ff5f8f';
+    ctx.fill();
+    ctx.lineWidth = isPlayer ? 2.4 : 1.6;
+    ctx.strokeStyle = isAlly ? '#e6fbff' : '#ffd6e4';
+    ctx.stroke();
+
+    if (isPlayer) {
+      ctx.beginPath();
+      ctx.arc(u, v, size + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(77, 227, 255, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+function setMinimapOpen(open: boolean): void {
+  minimapOpen = open;
+  if (minimapPanelEl) {
+    minimapPanelEl.hidden = !open;
+  }
+  minimapToggleEl?.setAttribute('aria-expanded', String(open));
+  if (open) {
+    drawMinimap();
+  }
+}
+
+minimapToggleEl?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setMinimapOpen(!minimapOpen);
+});
 
 // ---------- 敌方 AI：自由活动并寻找金币 ----------
 const aiProbe = new THREE.Vector3();
@@ -1460,10 +2096,46 @@ function updateEnemy(enemy: Enemy, dt: number): void {
     turn = 0.5;
   }
 
+  // AI 自动攻击：仅当 AIPLAYER_SETTINGS.AutoAttack = true 时生效（当前默认关闭）
+  enemy.fireCooldown = Math.max(0, enemy.fireCooldown - dt);
+  let attackAimX: number | undefined;
+  let attackAimZ: number | undefined;
+  if (enemyTank.autoAttack && playerTank.isAlive && !playerTank.hidden) {
+    const pdx = playerTank.group.position.x - pos.x;
+    const pdz = playerTank.group.position.z - pos.z;
+    const pdist = Math.hypot(pdx, pdz);
+    if (
+      pdist > 0.01 &&
+      pdist <= COMBAT_CONFIG.AI_ATTACK_RANGE &&
+      terrain.hasLineOfSight(
+        pos.x,
+        pos.z,
+        playerTank.group.position.x,
+        playerTank.group.position.z,
+      )
+    ) {
+      attackAimX = playerTank.group.position.x;
+      attackAimZ = playerTank.group.position.z;
+      const desiredYaw = Math.atan2(pdx, pdz);
+      let yawDiff = desiredYaw - enemyTank.turretYawWorld;
+      yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
+      if (Math.abs(yawDiff) < 0.2 && enemy.fireCooldown === 0) {
+        fireShell(enemyTank);
+        enemy.fireCooldown = COMBAT_CONFIG.AI_FIRE_COOLDOWN;
+      }
+    }
+  }
+
   enemyTank.terrainSpeedFactor = terrain.speedFactorAt(pos.x, pos.z);
   const prevX = pos.x;
   const prevZ = pos.z;
-  enemyTank.update(dt, { forward, turn, turretTurn: 0 });
+  enemyTank.update(dt, {
+    forward,
+    turn,
+    turretTurn: 0,
+    aimX: attackAimX,
+    aimZ: attackAimZ,
+  });
   if (hitsObstacle(pos) || hitsOtherTank(enemyTank, pos)) {
     pos.x = prevX;
     pos.z = prevZ;
@@ -1512,6 +2184,22 @@ playerMarker.rotation.x = -Math.PI / 2;
 playerMarker.position.set(playerTank.group.position.x, 0.06, playerTank.group.position.z);
 scene.add(playerMarker);
 
+// 瞄准标记：桌面跟随鼠标瞄准点，手机跟随自动瞄准的敌方坦克
+const aimMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.55, 0.78, 28),
+  new THREE.MeshBasicMaterial({
+    color: 0xff6b6b,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }),
+);
+aimMarker.rotation.x = -Math.PI / 2;
+aimMarker.visible = false;
+scene.add(aimMarker);
+let mobileAimTarget: Tank | null = null;
+
 // ---------- 自适应窗口 ----------
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1519,6 +2207,9 @@ window.addEventListener('resize', () => {
   syncDeviceMode(false);
   if (mobileMode) {
     updateMobileCamera(0, true);
+  }
+  if (settingsOpen) {
+    positionSettingsPanel();
   }
   if (selectedTankName !== null) {
     renderTankDetail();
@@ -1530,10 +2221,18 @@ const clock = new THREE.Clock();
 let fireCooldown = 0;
 
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
 
-  // 左上角游戏计时
+  // 游戏结束后冻结对局，只保留渲染（显示结算弹窗）
+  if (gameOver) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // 左上角游戏计时 + FPS / 帧时间
   updateGameTimer(dt);
+  updatePerformanceStats(rawDt);
 
   // 地形速度系数（草丛内 0.8 倍速）
   for (const t of allTanks) {
@@ -1544,31 +2243,60 @@ renderer.setAnimationLoop(() => {
   }
 
   // 玩家输入：键盘（桌面）+ 摇杆（手机，方向即前进方向，坦克自动转向并前进）
-  let forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown');
-  let turn = pressed('KeyA', 'ArrowLeft') - pressed('KeyD', 'ArrowRight');
-  const joyMagnitude = Math.hypot(joystickX, joystickY);
-  if (mobileMode && joyMagnitude > 0.12) {
-    const magnitude = Math.min(1, joyMagnitude);
-    // 摇杆向上 = 屏幕上方（世界 +Z），向右 = 屏幕右侧（世界 -X）
-    const targetYaw = Math.atan2(-joystickX, -joystickY);
-    let diff = targetYaw - playerTank.group.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    turn = THREE.MathUtils.clamp(diff * 2.6, -1, 1);
-    forward =
-      Math.abs(diff) < Math.PI / 2 ? magnitude * Math.max(0, Math.cos(diff)) : 0;
+  let forward = 0;
+  let turn = 0;
+  let turretTurn = 0;
+  let playerAimX: number | undefined;
+  let playerAimZ: number | undefined;
+  mobileAimTarget = null;
+
+  if (playerTank.isAlive) {
+    forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown');
+    turn = pressed('KeyA', 'ArrowLeft') - pressed('KeyD', 'ArrowRight');
+    turretTurn = pressed('KeyQ') - pressed('KeyE');
+
+    const joyMagnitude = Math.hypot(joystickX, joystickY);
+    if (mobileMode && joyMagnitude > 0.12) {
+      const magnitude = Math.min(1, joyMagnitude);
+      // 摇杆向上 = 屏幕上方（世界 +Z），向右 = 屏幕右侧（世界 -X）
+      const targetYaw = Math.atan2(-joystickX, -joystickY);
+      let diff = targetYaw - playerTank.group.rotation.y;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      turn = THREE.MathUtils.clamp(diff * 2.6, -1, 1);
+      forward =
+        Math.abs(diff) < Math.PI / 2 ? magnitude * Math.max(0, Math.cos(diff)) : 0;
+    }
+
+    // 瞄准：手机自动锁定最近敌人；桌面跟随鼠标位置（无鼠标操作时仍可用 Q/E 手动转炮塔）
+    if (mobileMode) {
+      mobileAimTarget = findMobileAimTarget();
+      if (mobileAimTarget) {
+        playerAimX = mobileAimTarget.group.position.x;
+        playerAimZ = mobileAimTarget.group.position.z;
+      }
+    } else if (mouseAimActive) {
+      const aimPoint = groundPointAt(mouseAimClientX, mouseAimClientY);
+      if (aimPoint) {
+        playerAimX = aimPoint.x;
+        playerAimZ = aimPoint.z;
+      }
+    }
   }
 
-  // 玩家坦克移动（带地形和其他坦克阻挡）
+  // 玩家坦克移动（带地形和其他坦克阻挡；被击毁时忽略输入）
   const prevX = playerTank.group.position.x;
   const prevZ = playerTank.group.position.z;
   playerTank.update(dt, {
     forward,
     turn,
-    turretTurn: pressed('KeyQ') - pressed('KeyE'),
+    turretTurn,
+    aimX: playerAimX,
+    aimZ: playerAimZ,
   });
   if (
-    hitsObstacle(playerTank.group.position) ||
-    hitsOtherTank(playerTank, playerTank.group.position)
+    playerTank.isAlive &&
+    (hitsObstacle(playerTank.group.position) ||
+      hitsOtherTank(playerTank, playerTank.group.position))
   ) {
     playerTank.group.position.x = prevX;
     playerTank.group.position.z = prevZ;
@@ -1578,16 +2306,30 @@ renderer.setAnimationLoop(() => {
     0.06,
     playerTank.group.position.z,
   );
+  playerMarker.visible = playerTank.isAlive;
 
-  // 敌方坦克自由活动并寻找金币
-  for (const enemy of enemies) {
-    updateEnemy(enemy, dt);
+  // 瞄准标记：桌面在鼠标地面点，手机在自动锁定的敌方坦克脚下
+  if (playerTank.isAlive && playerAimX !== undefined && playerAimZ !== undefined) {
+    aimMarker.position.set(playerAimX, 0.07, playerAimZ);
+    aimMarker.visible = true;
+  } else {
+    aimMarker.visible = false;
   }
+
+  // 敌方坦克自由活动并寻找金币（被击毁的跳过）
+  for (const enemy of enemies) {
+    if (enemy.tank.isAlive) {
+      updateEnemy(enemy, dt);
+    }
+  }
+
+  // 复活倒计时与重生
+  updateRespawns(dt);
 
   // 草丛隐蔽状态（头顶标签与详情面板同步）
   for (const label of tankLabels) {
     const tank = label.tank;
-    const inBush = terrain.isInBush(tank.group.position.x, tank.group.position.z);
+    const inBush = tank.isAlive && terrain.isInBush(tank.group.position.x, tank.group.position.z);
     if (inBush !== tank.hidden) {
       tank.hidden = inBush;
       label.el.classList.toggle('hidden', inBush);
@@ -1607,13 +2349,26 @@ renderer.setAnimationLoop(() => {
 
   // 头顶血条与等级标签跟随坦克
   updateTankLabels();
-  // 吃金币奖励上浮提示
-  updateRewardFloats(dt);
+  // 吃金币/击杀奖励飘字与伤害数字
+  updateFloatingPopups(rewardFloats, dt);
+  updateFloatingPopups(damageFloats, dt);
+  // 小地图打开时实时刷新
+  if (minimapOpen) {
+    drawMinimap();
+  }
+  // 有坦克等待复活时刷新倒计时文字
+  if (anyTankRespawning()) {
+    updateRespawnCountdowns();
+  }
 
-  // 开火（暂时只保留玩家开火的视觉效果，不结算坦克间伤害）
+  // 玩家开火（AI 自动攻击由 AutoAttack 开关控制，当前关闭）
   fireCooldown = Math.max(0, fireCooldown - dt);
-  if ((keys.has('Space') || mobileAttackHeld) && fireCooldown === 0) {
-    fireShell();
+  if (
+    playerTank.isAlive &&
+    (keys.has('Space') || mobileAttackHeld) &&
+    fireCooldown === 0
+  ) {
+    fireShell(playerTank);
     fireCooldown = 0.35;
   }
 
@@ -1626,12 +2381,29 @@ renderer.setAnimationLoop(() => {
     const position = shell.mesh.position;
     let hit = shell.life <= 0 || position.y < 0.1;
     let hitBlock: TerrainBlock | null = null;
+    let hitTank: Tank | null = null;
 
     // 石墙/木箱挡炮弹；草丛不挡
     if (!hit) {
       hitBlock = terrain.findShellBlock(position);
       if (hitBlock) {
         hit = true;
+      }
+    }
+
+    // 命中敌方坦克（同队不误伤，已击毁的跳过）
+    if (!hit) {
+      for (const tank of allTanks) {
+        if (tank === shell.owner || !tank.isAlive || tank.team === shell.owner.team) {
+          continue;
+        }
+        const tdx = position.x - tank.group.position.x;
+        const tdz = position.z - tank.group.position.z;
+        if (tdx * tdx + tdz * tdz < TANK_HIT_RADIUS * TANK_HIT_RADIUS) {
+          hitTank = tank;
+          hit = true;
+          break;
+        }
       }
     }
 
@@ -1659,8 +2431,14 @@ renderer.setAnimationLoop(() => {
         terrain.hitBlock(hitBlock);
       }
       spawnBurst(position.clone());
+      if (hitTank) {
+        applyShellHit(hitTank, shell);
+      }
       scene.remove(shell.mesh);
       shells.splice(i, 1);
+      if (gameOver) {
+        break;
+      }
     }
   }
 

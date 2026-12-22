@@ -38,11 +38,16 @@
       canvas {
         display: block;
         touch-action: none;
+        cursor: crosshair;
+      }
+      html.is-mobile canvas {
+        cursor: default;
       }
       .hud {
         position: fixed;
         left: 20px;
         top: 18px;
+        z-index: 8;
         pointer-events: none;
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
       }
@@ -79,6 +84,87 @@
         letter-spacing: 1px;
         color: rgba(230, 237, 243, 0.62);
       }
+      .minimap-toggle {
+        pointer-events: auto;
+        padding: 2px 8px;
+        border-radius: 6px;
+        border: 1px solid rgba(140, 220, 255, 0.45);
+        background: rgba(20, 34, 52, 0.65);
+        color: #8cefff;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.5;
+        letter-spacing: 0.5px;
+        cursor: pointer;
+        text-shadow: none;
+        -webkit-tap-highlight-color: transparent;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .minimap-toggle:hover {
+        background: rgba(77, 227, 255, 0.16);
+      }
+      .minimap-toggle[aria-expanded='true'] {
+        background: rgba(77, 227, 255, 0.24);
+        border-color: rgba(77, 227, 255, 0.85);
+        color: #e2fbff;
+      }
+      .minimap-panel {
+        width: 224px;
+        margin-top: 10px;
+        padding: 8px;
+        border-radius: 10px;
+        background: rgba(8, 12, 18, 0.84);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(5px);
+        pointer-events: none;
+        text-shadow: none;
+      }
+      .minimap-panel[hidden] {
+        display: none;
+      }
+      .minimap-panel canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: #1b2433;
+        cursor: default;
+      }
+      .minimap-legend {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-top: 6px;
+        font-size: 9px;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+        color: rgba(230, 237, 243, 0.72);
+      }
+      .minimap-legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+      }
+      .minimap-legend .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+      .minimap-legend .dot.ally {
+        background: #4de3ff;
+      }
+      .minimap-legend .dot.enemy {
+        background: #ff5f8f;
+      }
+      .minimap-legend .dot.coin {
+        background: #ffd166;
+      }
       .hud .game-timer b {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 17px;
@@ -86,6 +172,27 @@
         color: #ffd166;
         letter-spacing: 1.5px;
         font-variant-numeric: tabular-nums;
+      }
+      .hud .game-timer .perf-stat {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 3px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        color: rgba(230, 237, 243, 0.55);
+        white-space: nowrap;
+      }
+      .hud .game-timer .perf-stat b {
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        color: #8cefff;
+      }
+      .hud .game-timer .perf-stat small {
+        font-size: 9px;
+        font-weight: 600;
+        color: rgba(230, 237, 243, 0.45);
       }
       .hud .team-stats {
         display: flex;
@@ -134,13 +241,21 @@
         pointer-events: auto;
         z-index: 8;
       }
+      .leaderboard-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 7px;
+      }
       .leaderboard-toggle {
         display: flex;
+        flex: 1;
+        min-width: 0;
         align-items: baseline;
         justify-content: space-between;
         gap: 6px;
-        width: 100%;
-        margin-bottom: 7px;
+        width: auto;
+        margin-bottom: 0;
         padding: 0;
         border: 0;
         background: none;
@@ -154,6 +269,37 @@
       }
       .leaderboard-toggle .leaderboard-title {
         white-space: nowrap;
+      }
+      .settings-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: rgba(230, 237, 243, 0.6);
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .settings-toggle svg {
+        display: block;
+        width: 14px;
+        height: 14px;
+      }
+      .settings-toggle:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #e6edf3;
+      }
+      .settings-toggle.active,
+      .settings-toggle[aria-expanded='true'] {
+        background: rgba(77, 227, 255, 0.18);
+        border-color: rgba(77, 227, 255, 0.75);
+        color: #bff6ff;
       }
       .leaderboard .board-hint {
         flex: 1;
@@ -189,11 +335,23 @@
       html.is-mobile .leaderboard.collapsed .board-hint {
         display: none;
       }
+      html.is-mobile .leaderboard.collapsed .leaderboard-head {
+        margin-bottom: 0;
+      }
       html.is-mobile .leaderboard.collapsed .leaderboard-toggle {
         align-items: center;
         justify-content: flex-start;
         gap: 8px;
         margin-bottom: 0;
+      }
+      html.is-mobile .settings-toggle {
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+      }
+      html.is-mobile .settings-toggle svg {
+        width: 13px;
+        height: 13px;
       }
       html.is-mobile .leaderboard.collapsed .toggle-arrow {
         transform: rotate(0deg);
@@ -215,8 +373,10 @@
       html.is-mobile .leaderboard.collapsed {
         overflow: visible;
       }
-      html.is-mobile .leaderboard-toggle {
+      html.is-mobile .leaderboard-head {
         margin-bottom: 5px;
+      }
+      html.is-mobile .leaderboard-toggle {
         font-size: 10px;
       }
       html.is-mobile .leaderboard ol {
@@ -269,6 +429,17 @@
       .leaderboard li.is-selected {
         background: rgba(255, 209, 102, 0.1);
         box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.75);
+      }
+      .leaderboard li.is-dead {
+        opacity: 0.55;
+      }
+      .leaderboard .respawn-count {
+        color: #ff9a9a;
+        font-weight: 700;
+      }
+      .leaderboard .eliminated-text {
+        color: #ff9a9a;
+        font-weight: 700;
       }
       .leaderboard .row-head {
         display: flex;
@@ -442,6 +613,97 @@
         height: 8px;
         border-radius: 2px;
       }
+      /* 设置弹窗（自动瞄准目标选择） */
+      .settings-panel {
+        position: fixed;
+        right: 262px;
+        top: 18px;
+        z-index: 9;
+        width: 244px;
+        padding: 12px;
+        border-radius: 12px;
+        background: rgba(9, 14, 22, 0.94);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(8px);
+        color: #dbe4ee;
+        font-size: 12px;
+        pointer-events: auto;
+      }
+      .settings-panel[hidden] {
+        display: none;
+      }
+      .settings-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      .settings-title {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 2px;
+        color: #ffd166;
+      }
+      .settings-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.06);
+        color: #dbe4ee;
+        font-family: inherit;
+        font-size: 16px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .settings-close:hover {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+      }
+      .settings-label {
+        margin-bottom: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        color: rgba(230, 237, 243, 0.75);
+      }
+      .settings-options {
+        display: flex;
+        gap: 6px;
+      }
+      .settings-option {
+        flex: 1;
+        padding: 7px 6px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .settings-option:hover {
+        background: rgba(255, 255, 255, 0.09);
+      }
+      .settings-option.active {
+        background: rgba(77, 227, 255, 0.16);
+        border-color: rgba(77, 227, 255, 0.8);
+        color: #dffaff;
+      }
+      .settings-note {
+        margin-top: 8px;
+        font-size: 10px;
+        line-height: 1.55;
+        color: rgba(230, 237, 243, 0.45);
+      }
       /* 右侧列表点击后的坦克详情卡片 */
       .detail-panel {
         position: fixed;
@@ -524,6 +786,121 @@
         color: #e9fff0;
         background: #2f7d4a;
       }
+      .respawn-chip {
+        padding: 0 5px;
+        border-radius: 4px;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.7;
+        color: #ffe1e6;
+        background: #8c2f3f;
+      }
+      .respawn-toast {
+        position: fixed;
+        left: 50%;
+        top: 15%;
+        transform: translateX(-50%);
+        z-index: 9;
+        padding: 8px 20px;
+        border-radius: 999px;
+        background: rgba(110, 22, 38, 0.9);
+        border: 1px solid rgba(255, 120, 140, 0.65);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .respawn-toast[hidden] {
+        display: none;
+      }
+      .game-over {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(5, 9, 15, 0.62);
+        backdrop-filter: blur(3px);
+        pointer-events: auto;
+      }
+      .game-over[hidden] {
+        display: none;
+      }
+      .game-over-card {
+        width: min(460px, 86vw);
+        padding: 26px 30px 24px;
+        border-radius: 18px;
+        text-align: center;
+        background: rgba(10, 16, 26, 0.95);
+        border: 1px solid rgba(255, 209, 102, 0.4);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+        color: #e6edf3;
+      }
+      .game-over-title {
+        margin-bottom: 6px;
+        font-size: 34px;
+        font-weight: 900;
+        letter-spacing: 6px;
+        color: #ffd166;
+        text-shadow: 0 2px 12px rgba(255, 180, 50, 0.25);
+      }
+      .game-over-result {
+        margin-bottom: 12px;
+        font-size: 20px;
+        font-weight: 800;
+        color: #8cefff;
+      }
+      .game-over-stats {
+        margin-bottom: 18px;
+        font-size: 12px;
+        line-height: 1.7;
+        color: rgba(230, 237, 243, 0.62);
+        font-variant-numeric: tabular-nums;
+      }
+      .game-over-restart {
+        padding: 10px 28px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 220, 225, 0.7);
+        background: linear-gradient(180deg, #ff6b86, #d93b58);
+        color: #fff;
+        font-family: inherit;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 2px;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+      }
+      .game-over-restart:hover {
+        filter: brightness(1.12);
+      }
+      .game-over-restart:active {
+        transform: scale(0.96);
+      }
+      .damage-pop {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        white-space: nowrap;
+        font-size: 19px;
+        font-weight: 900;
+        letter-spacing: 0.3px;
+        color: #ff5a6e;
+        text-shadow:
+          0 1px 3px rgba(0, 0, 0, 0.95),
+          0 0 8px rgba(0, 0, 0, 0.55);
+        will-change: transform, opacity;
+      }
+      .damage-pop.kill {
+        font-size: 16px;
+        letter-spacing: 1px;
+        color: #ffd166;
+      }
       .detail-panel .level-tag {
         padding: 0 6px;
         border-radius: 4px;
@@ -592,6 +969,27 @@
       }
       .detail-exp {
         margin-bottom: 8px;
+      }
+      .detail-bounty {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 4px 6px;
+        margin-bottom: 8px;
+        padding: 5px 7px;
+        border-radius: 6px;
+        background: rgba(255, 209, 102, 0.08);
+        border: 1px solid rgba(255, 209, 102, 0.22);
+        font-size: 9px;
+        color: rgba(230, 237, 243, 0.68);
+        font-variant-numeric: tabular-nums;
+      }
+      .detail-bounty span {
+        white-space: nowrap;
+      }
+      .detail-bounty b {
+        color: #ffd166;
+        font-weight: 800;
       }
       .detail-exp-head {
         display: flex;
@@ -736,28 +1134,42 @@
       html.is-mobile .mobile-controls {
         display: block;
       }
+      /* 大范围摇杆触控区：左下方区域任意位置按下都能操作摇杆，拖动时由 pointer capture 持续接管 */
+      .joystick-zone {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 48%;
+        height: 78%;
+        pointer-events: auto;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
       .joystick {
         position: absolute;
         left: 24px;
         bottom: 20px;
-        width: 112px;
-        height: 112px;
+        width: 128px;
+        height: 128px;
         border-radius: 50%;
         background: rgba(10, 17, 27, 0.42);
         border: 2px solid rgba(140, 220, 255, 0.42);
         box-shadow:
           inset 0 2px 10px rgba(0, 0, 0, 0.45),
           0 2px 10px rgba(0, 0, 0, 0.3);
-        /* 空闲时半透明，操作时变亮 */
+        /* 空闲时半透明，操作时变亮；松手后平滑回到左下角默认位置 */
         opacity: 0.42;
         transition:
           opacity 0.18s ease,
           border-color 0.18s ease,
-          box-shadow 0.18s ease;
-        pointer-events: auto;
+          box-shadow 0.18s ease,
+          transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+        pointer-events: none;
         touch-action: none;
         -webkit-user-select: none;
         user-select: none;
+        z-index: 1;
       }
       .joystick.active {
         opacity: 1;
@@ -766,6 +1178,11 @@
           0 0 20px rgba(92, 200, 232, 0.35),
           inset 0 2px 10px rgba(0, 0, 0, 0.45),
           0 2px 10px rgba(0, 0, 0, 0.3);
+        /* 拖动时摇杆底座立即跟到手指位置，不做 transform 过渡 */
+        transition:
+          opacity 0.15s ease,
+          border-color 0.15s ease,
+          box-shadow 0.15s ease;
       }
       .joystick::before {
         content: '';
@@ -779,18 +1196,20 @@
         position: absolute;
         left: 50%;
         top: 50%;
-        width: 48px;
-        height: 48px;
-        margin-left: -24px;
-        margin-top: -24px;
+        width: 50px;
+        height: 50px;
+        margin-left: -25px;
+        margin-top: -25px;
         border-radius: 50%;
         background: radial-gradient(circle at 35% 30%, #c8f6ff, #5cc8e8 55%, #2a7b9c);
         border: 2px solid rgba(255, 255, 255, 0.7);
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
         pointer-events: none;
         will-change: transform;
+        transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
       }
       .joystick.active .joystick-knob {
+        transition: none;
         box-shadow:
           0 0 0 4px rgba(92, 200, 232, 0.25),
           0 0 18px rgba(92, 200, 232, 0.55),
@@ -875,6 +1294,36 @@
           font-size: 24px;
           letter-spacing: 2px;
         }
+        .hud .game-timer .perf-stat {
+          gap: 4px;
+          font-size: 14px;
+        }
+        .hud .game-timer .perf-stat b {
+          font-size: 18px;
+        }
+        .hud .game-timer .perf-stat small {
+          font-size: 11px;
+        }
+        .minimap-toggle {
+          padding: 3px 12px;
+          border-radius: 8px;
+          font-size: 14px;
+        }
+        .minimap-panel {
+          width: 286px;
+          margin-top: 12px;
+          padding: 10px;
+          border-radius: 12px;
+        }
+        .minimap-legend {
+          gap: 8px;
+          margin-top: 8px;
+          font-size: 12px;
+        }
+        .minimap-legend .dot {
+          width: 10px;
+          height: 10px;
+        }
         .hud .team-stats {
           gap: 8px;
           margin-top: 8px;
@@ -892,11 +1341,23 @@
           padding: 14px 16px 16px;
           border-radius: 16px;
         }
-        .leaderboard-toggle {
+        .leaderboard-head {
           gap: 8px;
           margin-bottom: 10px;
+        }
+        .leaderboard-toggle {
+          gap: 8px;
           font-size: 15px;
           letter-spacing: 2px;
+        }
+        .settings-toggle {
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+        }
+        .settings-toggle svg {
+          width: 18px;
+          height: 18px;
         }
         .leaderboard .board-hint {
           font-size: 12px;
@@ -976,6 +1437,41 @@
           border-radius: 5px;
           font-size: 13px;
         }
+        .respawn-chip {
+          padding: 1px 8px;
+          border-radius: 5px;
+          font-size: 13px;
+        }
+        .respawn-toast {
+          padding: 10px 26px;
+          font-size: 19px;
+        }
+        .damage-pop {
+          font-size: 26px;
+        }
+        .damage-pop.kill {
+          font-size: 22px;
+        }
+        .game-over-card {
+          width: 560px;
+          padding: 36px 40px 32px;
+          border-radius: 22px;
+        }
+        .game-over-title {
+          font-size: 46px;
+          letter-spacing: 8px;
+        }
+        .game-over-result {
+          font-size: 26px;
+        }
+        .game-over-stats {
+          font-size: 16px;
+          margin-bottom: 24px;
+        }
+        .game-over-restart {
+          padding: 13px 36px;
+          font-size: 20px;
+        }
         .detail-hp-text {
           font-size: 15px;
         }
@@ -1008,6 +1504,46 @@
         }
         .detail-exp {
           margin-bottom: 12px;
+        }
+        .detail-bounty {
+          margin-bottom: 12px;
+          padding: 7px 10px;
+          border-radius: 8px;
+          font-size: 13px;
+        }
+        .settings-panel {
+          width: 316px;
+          padding: 18px;
+          border-radius: 16px;
+          font-size: 16px;
+        }
+        .settings-head {
+          margin-bottom: 14px;
+        }
+        .settings-title {
+          font-size: 18px;
+        }
+        .settings-close {
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+          font-size: 22px;
+        }
+        .settings-label {
+          margin-bottom: 8px;
+          font-size: 15px;
+        }
+        .settings-options {
+          gap: 10px;
+        }
+        .settings-option {
+          padding: 10px 8px;
+          border-radius: 10px;
+          font-size: 16px;
+        }
+        .settings-note {
+          margin-top: 12px;
+          font-size: 13px;
         }
         .detail-exp-head {
           margin-bottom: 6px;
@@ -1086,7 +1622,19 @@
         <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 驾驶坦克 ·
         <kbd>Q</kbd><kbd>E</kbd> 旋转炮塔 · <kbd>空格</kbd> 开火
       </p>
-      <p class="game-timer">时间 <b id="game-timer">00:00</b></p>
+      <p class="game-timer">
+        <button
+          type="button"
+          class="minimap-toggle"
+          id="minimap-toggle"
+          aria-expanded="false"
+          aria-controls="minimap-panel"
+          title="打开/关闭小地图"
+        >地图</button>
+        <span>时间 <b id="game-timer">00:00</b></span>
+        <span class="perf-stat">FPS <b id="fps-value">--</b></span>
+        <span class="perf-stat">帧时间 <b id="frame-time-value">--</b><small>ms</small></span>
+      </p>
       <p class="team-stats">
         <span class="team-tag player">玩家队</span>
         <b id="player-team-coins">0</b> 金币
@@ -1094,24 +1642,82 @@
         <span class="team-tag ai">AI 队</span>
         <b id="ai-team-coins">0</b> 金币
       </p>
+      <div id="minimap-panel" class="minimap-panel" hidden>
+        <canvas id="minimap-canvas" width="440" height="330"></canvas>
+        <div class="minimap-legend">
+          <span><i class="dot ally"></i>我方 / 队友</span>
+          <span><i class="dot enemy"></i>敌人</span>
+          <span><i class="dot coin"></i>金币</span>
+        </div>
+      </div>
     </div>
     <div class="leaderboard" id="leaderboard-panel">
-      <button
-        type="button"
-        class="leaderboard-toggle"
-        id="leaderboard-toggle"
-        aria-expanded="true"
-        aria-controls="leaderboard"
-      >
-        <span class="leaderboard-title">等级排行</span>
-        <span class="board-hint">点击查看详情</span>
-        <span class="toggle-arrow" aria-hidden="true">▾</span>
-      </button>
+      <div class="leaderboard-head">
+        <button
+          type="button"
+          class="leaderboard-toggle"
+          id="leaderboard-toggle"
+          aria-expanded="true"
+          aria-controls="leaderboard"
+        >
+          <span class="leaderboard-title">等级排行</span>
+          <span class="board-hint">点击查看详情</span>
+          <span class="toggle-arrow" aria-hidden="true">▾</span>
+        </button>
+        <button
+          type="button"
+          class="settings-toggle"
+          id="settings-toggle"
+          aria-label="设置"
+          aria-controls="settings-panel"
+          aria-expanded="false"
+          title="设置"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2"></circle>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08A1.7 1.7 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
       <ol id="leaderboard"></ol>
+    </div>
+    <div id="settings-panel" class="settings-panel" hidden>
+      <div class="settings-head">
+        <span class="settings-title">设置</span>
+        <button type="button" class="settings-close" id="settings-close" aria-label="关闭设置">×</button>
+      </div>
+      <div class="settings-label">自动瞄准</div>
+      <div class="settings-options" role="radiogroup" aria-label="自动瞄准目标选择">
+        <button
+          type="button"
+          class="settings-option active"
+          data-aim-mode="nearest"
+          role="radio"
+          aria-checked="true"
+        >距离最近</button>
+        <button
+          type="button"
+          class="settings-option"
+          data-aim-mode="lowest-hp"
+          role="radio"
+          aria-checked="false"
+        >血量最少</button>
+      </div>
+      <p class="settings-note">自动瞄准锁定目标时生效：优先选择距离最近或当前血量最少的敌方坦克。</p>
     </div>
     <div id="tank-detail" class="detail-panel" hidden></div>
     <div id="labels"></div>
+    <div id="respawn-toast" class="respawn-toast" hidden></div>
+    <div id="game-over" class="game-over" hidden>
+      <div class="game-over-card">
+        <div class="game-over-title" id="game-over-title">游戏结束</div>
+        <div class="game-over-result" id="game-over-result"></div>
+        <div class="game-over-stats" id="game-over-stats"></div>
+        <button type="button" class="game-over-restart" id="game-over-restart">重新开始</button>
+      </div>
+    </div>
     <div class="mobile-controls" id="mobile-controls">
+      <div class="joystick-zone" id="joystick-zone" aria-hidden="true"></div>
       <div class="joystick" id="joystick" aria-label="移动摇杆">
         <div class="joystick-knob" id="joystick-knob"></div>
       </div>

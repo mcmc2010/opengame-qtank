@@ -16,8 +16,11 @@ export interface TankInput {
   forward: number;
   /** -1 右转, 1 左转 */
   turn: number;
-  /** -1 炮塔右转, 1 炮塔左转 */
+  /** -1 炮塔右转, 1 炮塔左转（无瞄准目标时生效） */
   turretTurn: number;
+  /** 可选：炮塔自动瞄准的世界坐标（桌面鼠标 / 手机自动瞄准 / AI 自动攻击） */
+  aimX?: number;
+  aimZ?: number;
 }
 
 export interface Shot {
@@ -31,6 +34,7 @@ export const TANK_OBJ_URL = '/GameData/QTank_Placeholder.obj';
 export const MOVE_SPEED = 7.5;
 const TURN_SPEED = 1.9;
 const TURRET_SPEED = 2.2;
+const TURRET_AIM_SPEED = 5.5;
 const WHEEL_RADIUS = 0.42;
 const BOUND_MARGIN = 1.7;
 
@@ -202,6 +206,18 @@ export class Tank {
   terrainSpeedFactor = 1;
   /** 当前是否藏在草丛中（隐蔽状态） */
   hidden = false;
+  /** 被击毁后的复活倒计时（>0 表示已击毁等待复活） */
+  respawnTimer = 0;
+  /** 连续阵亡次数：被击毁 +1，自己完成一次击杀后清零（决定被击毁时的赏金） */
+  deathStreak = 0;
+  /** 累计击杀数（击毁敌方坦克 +1，复活不重置） */
+  kills = 0;
+  /** 是否已永久淘汰（满级被击毁后不再复活） */
+  eliminated = false;
+  /** 出生点（复活时使用） */
+  spawnX = 0;
+  spawnZ = 0;
+  spawnYaw = 0;
 
   private readonly baseSettings: CHARACTER_SETTING;
   private settings: CHARACTER_SETTING;
@@ -255,6 +271,52 @@ export class Tank {
 
   get isMaxLevel(): boolean {
     return this.level >= LEVEL_CONFIG.MAX_LEVEL;
+  }
+
+  /** 是否存活 */
+  get isAlive(): boolean {
+    return this.hp > 0;
+  }
+
+  /** 是否开启自动攻击（AI 设置项；玩家始终手动攻击） */
+  get autoAttack(): boolean {
+    return this.settings.AutoAttack;
+  }
+
+  /** 炮塔当前世界朝向（弧度，+Z 为 0，向 +X 为正） */
+  get turretYawWorld(): number {
+    return this.group.rotation.y + this.turretYaw;
+  }
+
+  /** 设置出生点并摆放到该位置 */
+  setSpawnPoint(x: number, z: number, yaw: number): void {
+    this.spawnX = x;
+    this.spawnZ = z;
+    this.spawnYaw = yaw;
+    this.group.position.set(x, 0, z);
+    this.group.rotation.y = yaw;
+  }
+
+  /** 受到炮弹攻击：按护甲减伤（最低 1 点）后扣血，返回实际造成的伤害 */
+  takeHit(rawDamage: number): number {
+    if (this.hp <= 0) {
+      return 0;
+    }
+    const actual = Math.max(1, Math.round(rawDamage - this.armor));
+    const before = this.hp;
+    this.hp = Math.max(0, before - actual);
+    return before - this.hp;
+  }
+
+  /** 复活：回满生命并重置炮塔/隐蔽/后坐状态（保留等级、金币与经验） */
+  respawn(): void {
+    this.hp = this.maxHp;
+    this.turretYaw = 0;
+    this.recoil = 0;
+    this.hidden = false;
+    this.terrainSpeedFactor = 1;
+    this.respawnTimer = 0;
+    this.eliminated = false;
   }
 
   /** 获得经验；返回本次是否发生了升级 */
@@ -426,7 +488,23 @@ export class Tank {
       this.wheelSpin += step / WHEEL_RADIUS;
     }
 
-    this.turretYaw += input.turretTurn * TURRET_SPEED * dt;
+    if (input.aimX !== undefined && input.aimZ !== undefined) {
+      // 自动瞄准：炮塔平滑转向世界坐标目标（鼠标瞄准 / 手机自动瞄准 / AI 自动攻击）
+      const aimDx = input.aimX - this.group.position.x;
+      const aimDz = input.aimZ - this.group.position.z;
+      if (aimDx * aimDx + aimDz * aimDz > 1e-6) {
+        const targetWorldYaw = Math.atan2(aimDx, aimDz);
+        let targetLocal = targetWorldYaw - this.group.rotation.y;
+        targetLocal = Math.atan2(Math.sin(targetLocal), Math.cos(targetLocal));
+        let diff = targetLocal - this.turretYaw;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        const maxStep = TURRET_AIM_SPEED * dt;
+        this.turretYaw += THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+      }
+    } else {
+      this.turretYaw += input.turretTurn * TURRET_SPEED * dt;
+    }
+    this.turretYaw = Math.atan2(Math.sin(this.turretYaw), Math.cos(this.turretYaw));
 
     // 开火后炮管回弹
     this.recoil = Math.max(0, this.recoil - dt * 5);
@@ -494,8 +572,14 @@ export class Tank {
         .transformDirection(this.placeholder.muzzle.matrixWorld)
         .normalize();
     } else {
-      origin.set(0, 2, 0).applyMatrix4(this.group.matrixWorld);
-      direction.set(0, 0, 1).transformDirection(this.group.matrixWorld).normalize();
+      // OBJ/无骨骼模型：按车体朝向 + 炮塔相对转角计算炮口与方向
+      const worldYaw = this.group.rotation.y + this.turretYaw;
+      direction.set(Math.sin(worldYaw), 0, Math.cos(worldYaw)).normalize();
+      origin.set(
+        this.group.position.x + direction.x * 2.2,
+        1.5,
+        this.group.position.z + direction.z * 2.2,
+      );
     }
 
     return { origin, direction };
