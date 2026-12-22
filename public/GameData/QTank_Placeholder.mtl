@@ -1,0 +1,42 @@
+# QTank placeholder block tank materials
+
+newmtl Hull_Olive
+Ka 0.1000 0.1000 0.1000
+Kd 0.3725 0.4353 0.2392
+Ks 0.2500 0.2500 0.2500
+Ns 70.00
+d 1.0000
+illum 2
+
+newmtl Dark_Olive
+Ka 0.1000 0.1000 0.1000
+Kd 0.2353 0.2784 0.1569
+Ks 0.2500 0.2500 0.2500
+Ns 50.00
+d 1.0000
+illum 2
+
+newmtl Track_Dark
+Ka 0.1000 0.1000 0.1000
+Kd 0.1059 0.1176 0.1294
+Ks 0.2500 0.2500 0.2500
+Ns 13.00
+d 1.0000
+illum 2
+
+newmtl Gunmetal
+Ka 0.1000 0.1000 0.1000
+Kd 0.6039 0.6353 0.6588
+Ks 0.2500 0.2500 0.2500
+Ns 138.00
+d 1.0000
+illum 2
+
+newmtl Wheel_Hub
+Ka 0.1000 0.1000 0.1000
+Kd 0.5412 0.5804 0.3765
+Ks 0.2500 0.2500 0.2500
+Ns 100.00
+d 1.0000
+illum 2
+

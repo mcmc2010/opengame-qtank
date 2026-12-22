@@ -1,0 +1,639 @@
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { ARENA_HALF_DEPTH, ARENA_HALF_WIDTH } from './arena';
+import {
+  CHARACTER_SETTING,
+  LEVEL_CONFIG,
+  PLAYER_SETTINGS,
+  expToNextLevel,
+  getLevelSettings,
+} from './const';
+import type { TeamId } from './const';
+
+export interface TankInput {
+  /** -1 后退, 0 停止, 1 前进 */
+  forward: number;
+  /** -1 右转, 1 左转 */
+  turn: number;
+  /** -1 炮塔右转, 1 炮塔左转 */
+  turretTurn: number;
+}
+
+export interface Shot {
+  origin: THREE.Vector3;
+  direction: THREE.Vector3;
+}
+
+export const TANK_MODEL_URL = '/GameData/QQTank_CandyPop.fbx';
+export const TANK_OBJ_URL = '/GameData/QTank_Placeholder.obj';
+
+export const MOVE_SPEED = 7.5;
+const TURN_SPEED = 1.9;
+const TURRET_SPEED = 2.2;
+const WHEEL_RADIUS = 0.42;
+const BOUND_MARGIN = 1.7;
+
+// FBX 模型以厘米级尺寸制作，缩放到与场景/碰撞半径匹配
+const MODEL_SCALE = 0.8;
+const MODEL_RECOIL_DISTANCE = 0.45;
+const MODEL_PITCH_KICK = 0.14;
+const MODEL_MUZZLE_OFFSET = 0.2;
+const MODEL_WHEEL_RADIUS = 0.38; // 模型局部单位，动画中车轮 1 秒转一圈
+const WALK_TIME_SCALE =
+  MOVE_SPEED / (Math.PI * 2 * MODEL_WHEEL_RADIUS * MODEL_SCALE);
+
+// 这些控制节点由游戏逻辑（炮塔旋转/后坐/俯仰）直接驱动，行走动画不应覆盖它们
+const MANUAL_CONTROL_NODES = new Set([
+  'CTRL_Turret_Yaw',
+  'CTRL_Cannon_Pitch',
+  'CTRL_Cannon_Recoil',
+]);
+
+// FBX 模板只解析一次，玩家与所有敌方坦克各自 clone 一份
+let modelTemplate: THREE.Group | null = null;
+let modelTemplatePromise: Promise<THREE.Group> | null = null;
+
+function loadModelTemplate(url: string): Promise<THREE.Group> {
+  if (modelTemplate) {
+    return Promise.resolve(modelTemplate);
+  }
+  if (!modelTemplatePromise) {
+    modelTemplatePromise = new FBXLoader()
+      .loadAsync(url)
+      .then((fbx) => {
+        modelTemplate = fbx;
+        return fbx;
+      })
+      .catch((error: unknown) => {
+        modelTemplatePromise = null;
+        throw error;
+      });
+  }
+  return modelTemplatePromise;
+}
+
+// OBJ 方块坦克模板也只解析一次，供所有 AI 坦克 clone
+let objModelPromise: Promise<THREE.Group> | null = null;
+
+function loadObjModelTemplate(url: string): Promise<THREE.Group> {
+  if (!objModelPromise) {
+    objModelPromise = new OBJLoader()
+      .loadAsync(url)
+      .then((group) => {
+        const palette: Record<string, THREE.MeshStandardMaterial> = {
+          Hull_Olive: new THREE.MeshStandardMaterial({
+            color: 0x5f6f3d,
+            roughness: 0.72,
+            metalness: 0.35,
+          }),
+          Dark_Olive: new THREE.MeshStandardMaterial({
+            color: 0x3c4728,
+            roughness: 0.8,
+            metalness: 0.3,
+          }),
+          Track_Dark: new THREE.MeshStandardMaterial({
+            color: 0x1b1e21,
+            roughness: 0.95,
+            metalness: 0.15,
+          }),
+          Gunmetal: new THREE.MeshStandardMaterial({
+            color: 0x9aa2a8,
+            roughness: 0.45,
+            metalness: 0.75,
+          }),
+          Wheel_Hub: new THREE.MeshStandardMaterial({
+            color: 0x8a9460,
+            roughness: 0.6,
+            metalness: 0.4,
+          }),
+        };
+        const fallback = new THREE.MeshStandardMaterial({
+          color: 0x5f6f3d,
+          roughness: 0.75,
+          metalness: 0.25,
+        });
+
+        group.traverse((object) => {
+          if (object instanceof THREE.Mesh) {
+            object.castShadow = true;
+            object.receiveShadow = true;
+            const sourceMaterials = Array.isArray(object.material)
+              ? object.material
+              : [object.material];
+            const mapped = sourceMaterials.map(
+              (material) => palette[material.name] ?? fallback,
+            );
+            object.material = Array.isArray(object.material) ? mapped : mapped[0];
+            for (const material of sourceMaterials) {
+              material.dispose();
+            }
+          }
+        });
+        return group;
+      })
+      .catch((error: unknown) => {
+        objModelPromise = null;
+        throw error;
+      });
+  }
+  return objModelPromise;
+}
+
+/** 占位模型（FBX 加载完成前显示）的部件引用 */
+interface PlaceholderRig {
+  root: THREE.Group;
+  turret: THREE.Group;
+  barrel: THREE.Group;
+  muzzle: THREE.Object3D;
+  wheels: THREE.Mesh[];
+}
+
+/**
+ * FBX 模型的绑定信息。
+ * 模型来自 Blender，根节点 QQ_Tank_Root 带 -90° X 旋转：
+ * 其子节点处于 Z-up 局部空间（前向 -Y、上向 +Z、右向 +X）。
+ */
+interface FbxRig {
+  mixer: THREE.AnimationMixer | null;
+  walkAction: THREE.AnimationAction | null;
+  turretYaw: THREE.Object3D | null;
+  cannonPitch: THREE.Object3D | null;
+  cannonRecoil: THREE.Object3D | null;
+  muzzle: THREE.Object3D | null;
+  wheels: THREE.Object3D[];
+  turretBaseZ: number;
+  pitchBaseX: number;
+  recoilBaseY: number;
+  wheelBaseX: number[];
+}
+
+/** 只保留有变化的动画轨道，并排除由游戏逻辑手动控制的节点 */
+function pickAnimatedTracks(clip: THREE.AnimationClip): THREE.KeyframeTrack[] {
+  return clip.tracks.filter((track) => {
+    const nodeName = track.name.split('.')[0];
+    if (MANUAL_CONTROL_NODES.has(nodeName)) {
+      return false;
+    }
+    const size = track.getValueSize();
+    const values = track.values;
+    for (let i = size; i < values.length; i += 1) {
+      if (Math.abs(values[i] - values[i % size]) > 1e-4) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+export class Tank {
+  readonly group = new THREE.Group();
+
+  /** 当前等级与升级经验 */
+  level = 1;
+  exp = 0;
+  /** 当前生命值（上限随等级成长） */
+  hp: number;
+  /** 所在队伍：玩家单人一队，5 辆 AI 同属 AI 队 */
+  readonly team: TeamId;
+  /** 当前持有的金币（吃金币与队友助攻获得） */
+  coins = 0;
+  /** 地形速度系数：草丛内 0.8，其余 1（由主循环每帧写入） */
+  terrainSpeedFactor = 1;
+  /** 当前是否藏在草丛中（隐蔽状态） */
+  hidden = false;
+
+  private readonly baseSettings: CHARACTER_SETTING;
+  private settings: CHARACTER_SETTING;
+
+  private placeholder: PlaceholderRig | null = null;
+  private rig: FbxRig | null = null;
+
+  private turretYaw = 0;
+  private recoil = 0;
+  private wheelSpin = 0;
+
+  constructor(baseSettings: CHARACTER_SETTING = PLAYER_SETTINGS, team: TeamId = 'player') {
+    this.baseSettings = baseSettings;
+    this.team = team;
+    this.settings = getLevelSettings(baseSettings, 1);
+    this.hp = this.settings.HP;
+
+    this.placeholder = this.buildPlaceholder();
+    this.group.add(this.placeholder.root);
+  }
+
+  /** 增加持有金币 */
+  addCoins(amount: number): void {
+    this.coins += Math.max(0, Math.floor(amount));
+  }
+
+  /** 当前等级的生命上限 */
+  get maxHp(): number {
+    return this.settings.HP;
+  }
+
+  /** 当前等级的速度倍率 */
+  get speed(): number {
+    return this.settings.Speed;
+  }
+
+  /** 当前等级的攻击力（供后续战斗系统使用） */
+  get damage(): number {
+    return this.settings.Damage;
+  }
+
+  /** 当前等级的护甲 */
+  get armor(): number {
+    return this.settings.Armor;
+  }
+
+  /** 当前等级升到下一级所需经验（满级为 0） */
+  get expToNext(): number {
+    return expToNextLevel(this.level);
+  }
+
+  get isMaxLevel(): boolean {
+    return this.level >= LEVEL_CONFIG.MAX_LEVEL;
+  }
+
+  /** 获得经验；返回本次是否发生了升级 */
+  gainExp(amount: number): boolean {
+    if (this.isMaxLevel || amount <= 0) {
+      return false;
+    }
+    this.exp += amount;
+
+    let leveledUp = false;
+    while (!this.isMaxLevel && this.exp >= expToNextLevel(this.level)) {
+      this.exp -= expToNextLevel(this.level);
+      this.level += 1;
+
+      const previousMaxHp = this.settings.HP;
+      this.settings = getLevelSettings(this.baseSettings, this.level);
+      // 升级时把新增的生命上限补进当前生命值
+      this.hp = Math.min(
+        this.settings.HP,
+        this.hp + (this.settings.HP - previousMaxHp),
+      );
+      leveledUp = true;
+    }
+
+    if (this.isMaxLevel) {
+      this.exp = 0;
+    }
+    return leveledUp;
+  }
+
+  /** 受到伤害（当前版本暂未启用互相攻击，供后续战斗使用） */
+  takeDamage(amount: number): void {
+    this.hp = Math.max(0, this.hp - Math.max(0, amount));
+  }
+
+  /** 回复生命值 */
+  heal(amount: number): void {
+    this.hp = Math.min(this.maxHp, this.hp + Math.max(0, amount));
+  }
+
+  /** 异步加载 FBX 模型替换占位模型，失败时保留占位模型 */
+  async loadModel(url: string = TANK_MODEL_URL): Promise<void> {
+    const template = await loadModelTemplate(url);
+    const fbx = template.clone(true);
+
+    fbx.scale.setScalar(MODEL_SCALE);
+
+    // 让模型底部贴合地面
+    fbx.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(fbx);
+    fbx.position.y -= bounds.min.y;
+
+    fbx.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+
+    const turretYaw = fbx.getObjectByName('CTRL_Turret_Yaw') ?? null;
+    const cannonPitch = fbx.getObjectByName('CTRL_Cannon_Pitch') ?? null;
+    const cannonRecoil = fbx.getObjectByName('CTRL_Cannon_Recoil') ?? null;
+    const muzzle =
+      fbx.getObjectByName('Cannon_Muzzle_Donut') ??
+      fbx.getObjectByName('Cannon_Bore_Dark') ??
+      null;
+
+    const wheels: THREE.Object3D[] = [];
+    for (const side of ['L', 'R']) {
+      for (let i = 1; i <= 5; i += 1) {
+        const wheel = fbx.getObjectByName(`WHEEL_${side}_0${i}`);
+        if (wheel) {
+          wheels.push(wheel);
+        }
+      }
+    }
+
+    // 内置动画（行走：履带板循环、车轮滚动、车体轻微起伏）
+    let mixer: THREE.AnimationMixer | null = null;
+    let walkAction: THREE.AnimationAction | null = null;
+    const walkSource = template.animations[0];
+    if (walkSource) {
+      const tracks = pickAnimatedTracks(walkSource);
+      if (tracks.length > 0) {
+        const walkClip = new THREE.AnimationClip(walkSource.name, walkSource.duration, tracks);
+        mixer = new THREE.AnimationMixer(fbx);
+        walkAction = mixer.clipAction(walkClip);
+        walkAction.setLoop(THREE.LoopRepeat, Infinity);
+        walkAction.timeScale = 0; // 静止时暂停
+        walkAction.play();
+      }
+    }
+
+    this.rig = {
+      mixer,
+      walkAction,
+      turretYaw,
+      cannonPitch,
+      cannonRecoil,
+      muzzle,
+      wheels,
+      turretBaseZ: turretYaw ? turretYaw.rotation.z : 0,
+      pitchBaseX: cannonPitch ? cannonPitch.rotation.x : 0,
+      recoilBaseY: cannonRecoil ? cannonRecoil.position.y : 0,
+      wheelBaseX: wheels.map((wheel) => wheel.rotation.x),
+    };
+
+    // 移除占位模型并释放其资源
+    this.removePlaceholder();
+    this.group.add(fbx);
+
+    // 同步加载期间已经累积的炮塔朝向
+    if (turretYaw) {
+      turretYaw.rotation.z = this.rig.turretBaseZ + this.turretYaw;
+    }
+  }
+
+  /** 异步加载 OBJ 模型替换占位模型（用于 AI 坦克，无骨骼动画） */
+  async loadObjModel(url: string = TANK_OBJ_URL): Promise<void> {
+    const template = await loadObjModelTemplate(url);
+    const model = template.clone(true);
+    model.updateMatrixWorld(true);
+
+    // 让模型底部贴地
+    const bounds = new THREE.Box3().setFromObject(model);
+    model.position.y -= bounds.min.y;
+
+    this.rig = null;
+    this.removePlaceholder();
+    this.group.add(model);
+  }
+
+  private removePlaceholder(): void {
+    if (!this.placeholder) {
+      return;
+    }
+    this.group.remove(this.placeholder.root);
+    this.placeholder.root.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach((material) => material.dispose());
+      }
+    });
+    this.placeholder = null;
+  }
+
+  update(dt: number, input: TankInput): void {
+    this.group.rotation.y += input.turn * TURN_SPEED * dt;
+
+    if (input.forward !== 0) {
+      const yaw = this.group.rotation.y;
+      const step =
+        input.forward * MOVE_SPEED * this.settings.Speed * this.terrainSpeedFactor * dt;
+      const limitX = ARENA_HALF_WIDTH - BOUND_MARGIN;
+      const limitZ = ARENA_HALF_DEPTH - BOUND_MARGIN;
+
+      // 限制在长方形竞技场边界内，贴墙时可沿墙滑动
+      this.group.position.x = THREE.MathUtils.clamp(
+        this.group.position.x + Math.sin(yaw) * step,
+        -limitX,
+        limitX,
+      );
+      this.group.position.z = THREE.MathUtils.clamp(
+        this.group.position.z + Math.cos(yaw) * step,
+        -limitZ,
+        limitZ,
+      );
+      this.wheelSpin += step / WHEEL_RADIUS;
+    }
+
+    this.turretYaw += input.turretTurn * TURRET_SPEED * dt;
+
+    // 开火后炮管回弹
+    this.recoil = Math.max(0, this.recoil - dt * 5);
+    const kick = this.recoil * this.recoil;
+
+    if (this.rig) {
+      const rig = this.rig;
+      if (rig.turretYaw) {
+        rig.turretYaw.rotation.z = rig.turretBaseZ + this.turretYaw;
+      }
+      if (rig.cannonRecoil) {
+        rig.cannonRecoil.position.y =
+          rig.recoilBaseY + kick * MODEL_RECOIL_DISTANCE;
+      }
+      if (rig.cannonPitch) {
+        // 开火瞬间炮管轻微上抬
+        rig.cannonPitch.rotation.x = rig.pitchBaseX - kick * MODEL_PITCH_KICK;
+      }
+      if (rig.mixer && rig.walkAction) {
+        // 行走动画速度与履带线速度、前进/后退方向同步
+        const action = rig.walkAction;
+        const targetScale =
+          input.forward * WALK_TIME_SCALE * this.settings.Speed * this.terrainSpeedFactor;
+        const currentScale = action.timeScale;
+        if (targetScale !== 0 || currentScale !== 0) {
+          const nextScale = THREE.MathUtils.damp(currentScale, targetScale, 10, dt);
+          action.timeScale =
+            targetScale === 0 && Math.abs(nextScale) < 0.02 ? 0 : nextScale;
+          rig.mixer.update(dt);
+        }
+      } else {
+        rig.wheels.forEach((wheel, index) => {
+          wheel.rotation.x = rig.wheelBaseX[index] + this.wheelSpin;
+        });
+      }
+    } else if (this.placeholder) {
+      const placeholder = this.placeholder;
+      placeholder.turret.rotation.y = this.turretYaw;
+      placeholder.barrel.position.z = 0.62 - kick * 0.45;
+      for (const wheel of placeholder.wheels) {
+        wheel.rotation.x = this.wheelSpin;
+      }
+    }
+  }
+
+  fire(): Shot {
+    this.recoil = 1;
+    this.group.updateWorldMatrix(true, true);
+
+    const origin = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+
+    if (this.rig?.muzzle && this.rig.cannonRecoil) {
+      this.rig.muzzle.getWorldPosition(origin);
+      // 模型局部空间前向为 -Y
+      direction
+        .set(0, -1, 0)
+        .transformDirection(this.rig.cannonRecoil.matrixWorld)
+        .normalize();
+      origin.addScaledVector(direction, MODEL_MUZZLE_OFFSET * MODEL_SCALE);
+    } else if (this.placeholder) {
+      this.placeholder.muzzle.getWorldPosition(origin);
+      direction
+        .set(0, 0, 1)
+        .transformDirection(this.placeholder.muzzle.matrixWorld)
+        .normalize();
+    } else {
+      origin.set(0, 2, 0).applyMatrix4(this.group.matrixWorld);
+      direction.set(0, 0, 1).transformDirection(this.group.matrixWorld).normalize();
+    }
+
+    return { origin, direction };
+  }
+
+  /** 用基础几何体拼装占位坦克 */
+  private buildPlaceholder(): PlaceholderRig {
+    const root = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x5f6f3d,
+      roughness: 0.72,
+      metalness: 0.35,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({
+      color: 0x3c4728,
+      roughness: 0.8,
+      metalness: 0.3,
+    });
+    const trackMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1e21,
+      roughness: 0.95,
+      metalness: 0.15,
+    });
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x9aa2a8,
+      roughness: 0.45,
+      metalness: 0.75,
+    });
+    const hubMat = new THREE.MeshStandardMaterial({
+      color: 0x8a9460,
+      roughness: 0.6,
+      metalness: 0.4,
+    });
+    hullMat.name = 'Hull_Olive';
+    darkMat.name = 'Dark_Olive';
+    trackMat.name = 'Track_Dark';
+    metalMat.name = 'Gunmetal';
+    hubMat.name = 'Wheel_Hub';
+
+    // 车体
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 3.3), hullMat);
+    hull.name = 'hull';
+    hull.position.y = 1.0;
+    root.add(hull);
+
+    const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.42, 0.5), darkMat);
+    frontPlate.name = 'front_plate';
+    frontPlate.position.set(0, 1.28, 1.35);
+    frontPlate.rotation.x = -0.5;
+    root.add(frontPlate);
+
+    const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.16, 1.0), darkMat);
+    engineDeck.name = 'engine_deck';
+    engineDeck.position.set(0, 1.48, -1.0);
+    root.add(engineDeck);
+
+    // 履带与挡泥板
+    const trackGeo = new THREE.BoxGeometry(0.55, 0.85, 3.7);
+    const fenderGeo = new THREE.BoxGeometry(0.78, 0.1, 3.85);
+    const wheels: THREE.Mesh[] = [];
+    for (const side of [-1, 1]) {
+      const sideName = side < 0 ? 'L' : 'R';
+
+      const track = new THREE.Mesh(trackGeo, trackMat);
+      track.name = `track_${sideName}`;
+      track.position.set(side * 1.32, 0.6, 0);
+      root.add(track);
+
+      const fender = new THREE.Mesh(fenderGeo, darkMat);
+      fender.name = `fender_${sideName}`;
+      fender.position.set(side * 1.32, 1.06, 0);
+      root.add(fender);
+
+      [-1.3, -0.45, 0.4, 1.25].forEach((z, index) => {
+        const wheelGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.5, 18);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const wheel = new THREE.Mesh(wheelGeo, metalMat);
+        wheel.name = `wheel_${sideName}_0${index + 1}`;
+        wheel.position.set(side * 1.32, 0.48, z);
+
+        const hub = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.62), hubMat);
+        hub.name = `wheel_${sideName}_0${index + 1}_hub`;
+        wheel.add(hub);
+
+        wheels.push(wheel);
+        root.add(wheel);
+      });
+    }
+
+    // 炮塔
+    const turret = new THREE.Group();
+    turret.name = 'turret';
+    turret.position.set(0, 1.43, -0.15);
+    root.add(turret);
+
+    const turretBodyGeo = new THREE.CylinderGeometry(0.82, 1.0, 0.62, 20);
+    const turretBody = new THREE.Mesh(turretBodyGeo, hullMat);
+    turretBody.name = 'turret_body';
+    turretBody.position.y = 0.31;
+    turret.add(turretBody);
+
+    const hatchGeo = new THREE.CylinderGeometry(0.32, 0.34, 0.14, 16);
+    const hatch = new THREE.Mesh(hatchGeo, darkMat);
+    hatch.name = 'hatch';
+    hatch.position.set(0.28, 0.69, -0.28);
+    turret.add(hatch);
+
+    // 炮管
+    const barrel = new THREE.Group();
+    barrel.name = 'barrel_pivot';
+    barrel.position.set(0, 0.34, 0.62);
+    barrel.rotation.x = -0.05;
+    turret.add(barrel);
+
+    const barrelGeo = new THREE.CylinderGeometry(0.11, 0.15, 2.6, 14);
+    barrelGeo.rotateX(Math.PI / 2);
+    const barrelMesh = new THREE.Mesh(barrelGeo, metalMat);
+    barrelMesh.name = 'barrel';
+    barrelMesh.position.z = 1.3;
+    barrel.add(barrelMesh);
+
+    const brake = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.45), darkMat);
+    brake.name = 'barrel_brake';
+    brake.position.z = 2.5;
+    barrel.add(brake);
+
+    const muzzle = new THREE.Object3D();
+    muzzle.name = 'muzzle';
+    muzzle.position.set(0, 0, 2.8);
+    barrel.add(muzzle);
+
+    root.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+
+    return { root, turret, barrel, muzzle, wheels };
+  }
+}
