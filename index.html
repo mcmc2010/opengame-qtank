@@ -609,6 +609,23 @@
         color: #1a1205;
         background: #ffd166;
       }
+      /* 回血 buff 角标（仅拥有该 buff 的坦克显示） */
+      .tank-label .regen-chip {
+        position: absolute;
+        top: -10px;
+        left: -6px;
+        padding: 0 4px;
+        border-radius: 4px;
+        background: #1f6b45;
+        border: 1px solid rgba(126, 231, 135, 0.75);
+        color: #d9ffe6;
+        font-size: 8px;
+        font-weight: 800;
+        line-height: 1.5;
+        letter-spacing: 0.2px;
+        white-space: nowrap;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+      }
       .tank-label .tick-bar {
         height: 8px;
         border-radius: 2px;
@@ -786,6 +803,20 @@
         color: #e9fff0;
         background: #2f7d4a;
       }
+      .buff-chip {
+        padding: 0 5px;
+        border-radius: 4px;
+        font-size: 9px;
+        font-weight: 800;
+        line-height: 1.7;
+        color: #d9ffe6;
+        background: #1f6b45;
+        border: 1px solid rgba(126, 231, 135, 0.7);
+        white-space: nowrap;
+      }
+      .detail-tags {
+        flex-wrap: wrap;
+      }
       .respawn-chip {
         padding: 0 5px;
         border-radius: 4px;
@@ -831,8 +862,10 @@
         display: none;
       }
       .game-over-card {
-        width: min(460px, 86vw);
-        padding: 26px 30px 24px;
+        width: min(640px, 92vw);
+        max-height: 92vh;
+        overflow-y: auto;
+        padding: 24px 28px 22px;
         border-radius: 18px;
         text-align: center;
         background: rgba(10, 16, 26, 0.95);
@@ -849,17 +882,216 @@
         text-shadow: 0 2px 12px rgba(255, 180, 50, 0.25);
       }
       .game-over-result {
-        margin-bottom: 12px;
+        margin-bottom: 4px;
         font-size: 20px;
         font-weight: 800;
         color: #8cefff;
       }
+      .game-over-reason {
+        margin-bottom: 10px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        color: rgba(255, 190, 200, 0.85);
+      }
+      /* 敌方全员满级警示条：此时玩家阵亡会立即结束对局 */
+      .max-level-warning {
+        position: fixed;
+        left: 50%;
+        top: 16px;
+        transform: translateX(-50%);
+        z-index: 8;
+        padding: 6px 16px;
+        border-radius: 999px;
+        background: rgba(120, 24, 36, 0.9);
+        border: 1px solid rgba(255, 120, 140, 0.72);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+        color: #ffe1e6;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        white-space: nowrap;
+        pointer-events: none;
+        animation: max-level-pulse 1.5s ease-in-out infinite;
+      }
+      .max-level-warning[hidden] {
+        display: none;
+      }
+      @keyframes max-level-pulse {
+        0%,
+        100% {
+          box-shadow:
+            0 4px 16px rgba(0, 0, 0, 0.45),
+            0 0 0 rgba(255, 90, 110, 0);
+        }
+        50% {
+          box-shadow:
+            0 4px 16px rgba(0, 0, 0, 0.45),
+            0 0 16px rgba(255, 90, 110, 0.6);
+        }
+      }
       .game-over-stats {
-        margin-bottom: 18px;
+        margin-bottom: 16px;
         font-size: 12px;
         line-height: 1.7;
         color: rgba(230, 237, 243, 0.62);
         font-variant-numeric: tabular-nums;
+      }
+      .game-over-summary {
+        margin-bottom: 10px;
+        font-size: 11px;
+        line-height: 1.6;
+        color: rgba(230, 237, 243, 0.55);
+      }
+      .game-over-table {
+        width: 100%;
+        margin-bottom: 8px;
+        border-collapse: collapse;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+      }
+      .game-over-table th {
+        padding: 5px 6px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: rgba(230, 237, 243, 0.52);
+        white-space: nowrap;
+      }
+      .game-over-table td {
+        padding: 5px 6px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        color: #dbe4ee;
+        font-weight: 600;
+      }
+      .game-over-table th.col-name,
+      .game-over-table td.col-name {
+        text-align: left;
+        white-space: nowrap;
+      }
+      .game-over-table td.num-kills {
+        color: #ffd166;
+        font-weight: 800;
+      }
+      .game-over-table td.num-deaths {
+        color: #ff9a9a;
+        font-weight: 700;
+      }
+      .game-over-table td.num-dealt {
+        color: #ff9a76;
+        font-weight: 800;
+      }
+      .game-over-table td.num-taken {
+        color: #8cc8ff;
+        font-weight: 800;
+      }
+      .game-over-table tr.is-player td {
+        background: rgba(77, 227, 255, 0.08);
+      }
+      .game-over-table tr.is-player td.col-name {
+        border-radius: 6px 0 0 6px;
+      }
+      .game-over-table tr.is-player td:last-child {
+        border-radius: 0 6px 6px 0;
+      }
+      .game-over-row .stat-team-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 6px;
+        border-radius: 50%;
+        vertical-align: middle;
+      }
+      .game-over-row .stat-team-dot.player {
+        background: #4de3ff;
+      }
+      .game-over-row .stat-team-dot.ai {
+        background: #ff5f8f;
+      }
+      .game-over-row .stat-name {
+        font-weight: 800;
+        color: #eaf2fb;
+      }
+      .game-over-row.is-player .stat-name {
+        color: #8cefff;
+      }
+      .game-over-row .stat-level {
+        margin-left: 6px;
+        font-size: 10px;
+        font-weight: 600;
+        color: rgba(230, 237, 243, 0.45);
+      }
+      .game-over-note {
+        margin-bottom: 14px;
+        font-size: 10px;
+        line-height: 1.5;
+        color: rgba(230, 237, 243, 0.4);
+      }
+      /* 手机横屏高度有限：压缩结算面板，保证 6 行统计 + 按钮尽量一屏显示 */
+      html.is-mobile .game-over-card {
+        width: min(560px, 92vw);
+        max-height: 94vh;
+        padding: 12px 16px 12px;
+        border-radius: 14px;
+      }
+      html.is-mobile .game-over-title {
+        margin-bottom: 2px;
+        font-size: 22px;
+        letter-spacing: 4px;
+      }
+      html.is-mobile .game-over-result {
+        margin-bottom: 2px;
+        font-size: 14px;
+      }
+      html.is-mobile .game-over-reason {
+        margin-bottom: 4px;
+        font-size: 9px;
+      }
+      html.is-mobile .max-level-warning {
+        top: 8px;
+        padding: 4px 12px;
+        font-size: 10px;
+      }
+      html.is-mobile .game-over-stats {
+        margin-bottom: 6px;
+        font-size: 10px;
+        line-height: 1.5;
+      }
+      html.is-mobile .game-over-summary {
+        margin-bottom: 4px;
+        font-size: 9px;
+      }
+      html.is-mobile .game-over-table {
+        margin-bottom: 4px;
+        font-size: 10px;
+      }
+      html.is-mobile .game-over-table th {
+        padding: 2px 4px;
+        font-size: 9px;
+        letter-spacing: 0.5px;
+      }
+      html.is-mobile .game-over-table td {
+        padding: 2px 4px;
+      }
+      html.is-mobile .game-over-row .stat-team-dot {
+        width: 6px;
+        height: 6px;
+        margin-right: 4px;
+      }
+      html.is-mobile .game-over-row .stat-level {
+        margin-left: 4px;
+        font-size: 8px;
+      }
+      html.is-mobile .game-over-note {
+        margin-bottom: 8px;
+        font-size: 8px;
+      }
+      html.is-mobile .game-over-restart {
+        padding: 6px 20px;
+        font-size: 12px;
+        letter-spacing: 1px;
       }
       .game-over-restart {
         padding: 10px 28px;
@@ -879,6 +1111,20 @@
       }
       .game-over-restart:active {
         transform: scale(0.96);
+      }
+      /* 失败结算：与胜利共用同一套结算列表，标题与边框使用红色系区分 */
+      .game-over.is-defeat .game-over-card {
+        border-color: rgba(255, 120, 140, 0.5);
+        box-shadow:
+          0 18px 50px rgba(0, 0, 0, 0.6),
+          0 0 0 1px rgba(255, 90, 110, 0.12);
+      }
+      .game-over.is-defeat .game-over-title {
+        color: #ff7a8f;
+        text-shadow: 0 2px 12px rgba(255, 90, 110, 0.3);
+      }
+      .game-over.is-defeat .game-over-result {
+        color: #ffb3c0;
       }
       .damage-pop {
         position: absolute;
@@ -900,6 +1146,22 @@
         font-size: 16px;
         letter-spacing: 1px;
         color: #ffd166;
+      }
+      .heal-pop {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        white-space: nowrap;
+        font-size: 16px;
+        font-weight: 900;
+        letter-spacing: 0.3px;
+        color: #7dffa8;
+        text-shadow:
+          0 1px 3px rgba(0, 0, 0, 0.95),
+          0 0 8px rgba(60, 220, 120, 0.55);
+        will-change: transform, opacity;
       }
       .detail-panel .level-tag {
         padding: 0 6px;
@@ -1437,6 +1699,14 @@
           border-radius: 5px;
           font-size: 13px;
         }
+        .buff-chip {
+          padding: 1px 8px;
+          border-radius: 5px;
+          font-size: 13px;
+        }
+        .heal-pop {
+          font-size: 22px;
+        }
         .respawn-chip {
           padding: 1px 8px;
           border-radius: 5px;
@@ -1453,20 +1723,59 @@
           font-size: 22px;
         }
         .game-over-card {
-          width: 560px;
-          padding: 36px 40px 32px;
+          width: 820px;
+          max-height: 94vh;
+          padding: 32px 38px 28px;
           border-radius: 22px;
         }
         .game-over-title {
-          font-size: 46px;
+          font-size: 44px;
           letter-spacing: 8px;
         }
         .game-over-result {
+          margin-bottom: 6px;
           font-size: 26px;
+        }
+        .game-over-reason {
+          margin-bottom: 14px;
+          font-size: 14px;
+        }
+        .max-level-warning {
+          top: 22px;
+          padding: 8px 22px;
+          font-size: 16px;
         }
         .game-over-stats {
           font-size: 16px;
-          margin-bottom: 24px;
+          margin-bottom: 16px;
+        }
+        .game-over-summary {
+          margin-bottom: 12px;
+          font-size: 14px;
+        }
+        .game-over-table {
+          margin-bottom: 10px;
+          font-size: 16px;
+        }
+        .game-over-table th {
+          padding: 8px 10px;
+          font-size: 13px;
+        }
+        .game-over-table td {
+          padding: 8px 10px;
+        }
+        .game-over-row .stat-team-dot {
+          width: 10px;
+          height: 10px;
+          margin-right: 8px;
+        }
+        .game-over-row .stat-level {
+          margin-left: 8px;
+          font-size: 12px;
+        }
+        .game-over-note {
+          margin-bottom: 20px;
+          font-size: 12px;
         }
         .game-over-restart {
           padding: 13px 36px;
@@ -1708,10 +2017,12 @@
     <div id="tank-detail" class="detail-panel" hidden></div>
     <div id="labels"></div>
     <div id="respawn-toast" class="respawn-toast" hidden></div>
+    <div id="max-level-warning" class="max-level-warning" hidden>敌方全员满级 · 玩家阵亡即结束</div>
     <div id="game-over" class="game-over" hidden>
       <div class="game-over-card">
         <div class="game-over-title" id="game-over-title">游戏结束</div>
         <div class="game-over-result" id="game-over-result"></div>
+        <div class="game-over-reason" id="game-over-reason"></div>
         <div class="game-over-stats" id="game-over-stats"></div>
         <button type="button" class="game-over-restart" id="game-over-restart">重新开始</button>
       </div>

@@ -18,5 +18,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
+    // 游戏与内置 Three.js 引擎全部本地加载，不依赖公网 CDN，
+    // 因此放宽单包体积警告阈值（默认 500 kB），避免无意义的体积提示
+    chunkSizeWarningLimit: 2000,
   },
 });

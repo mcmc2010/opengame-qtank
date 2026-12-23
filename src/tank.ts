@@ -10,6 +10,7 @@ import {
   getLevelSettings,
 } from './const';
 import type { TeamId } from './const';
+import { TANK_MODEL_URL, TANK_OBJ_URL } from './resources';
 
 export interface TankInput {
   /** -1 后退, 0 停止, 1 前进 */
@@ -28,8 +29,8 @@ export interface Shot {
   direction: THREE.Vector3;
 }
 
-export const TANK_MODEL_URL = '/GameData/QQTank_CandyPop.fbx';
-export const TANK_OBJ_URL = '/GameData/QTank_Placeholder.obj';
+// 模型路径统一由 resources.ts 管理（此处保留导出以兼容旧引用）
+export { TANK_MODEL_URL, TANK_OBJ_URL };
 
 export const MOVE_SPEED = 7.5;
 const TURN_SPEED = 1.9;
@@ -37,6 +38,15 @@ const TURRET_SPEED = 2.2;
 const TURRET_AIM_SPEED = 5.5;
 const WHEEL_RADIUS = 0.42;
 const BOUND_MARGIN = 1.7;
+/** 受击闪白持续时间（秒） */
+const HIT_FLASH_DURATION = 0.16;
+
+/** 受击闪白需要临时修改的材质及其原始自发光参数 */
+interface FlashMaterial {
+  material: THREE.MeshStandardMaterial | THREE.MeshPhongMaterial;
+  baseEmissive: THREE.Color;
+  baseIntensity: number;
+}
 
 // FBX 模型以厘米级尺寸制作，缩放到与场景/碰撞半径匹配
 const MODEL_SCALE = 0.8;
@@ -212,6 +222,12 @@ export class Tank {
   deathStreak = 0;
   /** 累计击杀数（击毁敌方坦克 +1，复活不重置） */
   kills = 0;
+  /**
+   * 自身赏金：挂在自身头上的悬赏金币。
+   * 每次击败敌人 +KILL_BOUNTY_GAIN（封顶 KILL_BOUNTY_MAX，由主逻辑结算）；
+   * 自己被击毁时由击杀者获得并清零。
+   */
+  bounty = 0;
   /** 是否已永久淘汰（满级被击毁后不再复活） */
   eliminated = false;
   /** 出生点（复活时使用） */
@@ -229,6 +245,11 @@ export class Tank {
   private recoil = 0;
   private wheelSpin = 0;
 
+  /** 受击闪白进度（1 → 0）与当前闪白材质列表 */
+  private hitFlash = 0;
+  private hitFlashApplied = false;
+  private flashMaterials: FlashMaterial[] = [];
+
   constructor(baseSettings: CHARACTER_SETTING = PLAYER_SETTINGS, team: TeamId = 'player') {
     this.baseSettings = baseSettings;
     this.team = team;
@@ -237,6 +258,56 @@ export class Tank {
 
     this.placeholder = this.buildPlaceholder();
     this.group.add(this.placeholder.root);
+    this.collectFlashMaterials(this.placeholder.root);
+  }
+
+  /** 收集模型上可做受击闪白的材质（每个坦克持有独立材质副本） */
+  private collectFlashMaterials(root: THREE.Object3D): void {
+    this.flashMaterials = [];
+    const seen = new Set<THREE.Material>();
+    root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) {
+        return;
+      }
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      for (const material of materials) {
+        if (
+          seen.has(material) ||
+          !(
+            material instanceof THREE.MeshStandardMaterial ||
+            material instanceof THREE.MeshPhongMaterial
+          )
+        ) {
+          continue;
+        }
+        seen.add(material);
+        this.flashMaterials.push({
+          material,
+          baseEmissive: material.emissive.clone(),
+          baseIntensity: material.emissiveIntensity,
+        });
+      }
+    });
+  }
+
+  /** 应用/恢复受击闪白（自发光临时变为白色，随后平滑淡出） */
+  private applyHitFlash(): void {
+    const flashing = this.hitFlash > 0;
+    if (!flashing && !this.hitFlashApplied) {
+      return;
+    }
+    for (const entry of this.flashMaterials) {
+      if (flashing) {
+        entry.material.emissive.setRGB(1, 1, 1);
+        entry.material.emissiveIntensity = 0.3 + this.hitFlash * 2.4;
+      } else {
+        entry.material.emissive.copy(entry.baseEmissive);
+        entry.material.emissiveIntensity = entry.baseIntensity;
+      }
+    }
+    this.hitFlashApplied = flashing;
   }
 
   /** 增加持有金币 */
@@ -283,6 +354,11 @@ export class Tank {
     return this.settings.AutoAttack;
   }
 
+  /** 每秒自动回血（被动回血 buff，0 表示没有） */
+  get regen(): number {
+    return this.settings.Regen;
+  }
+
   /** 炮塔当前世界朝向（弧度，+Z 为 0，向 +X 为正） */
   get turretYawWorld(): number {
     return this.group.rotation.y + this.turretYaw;
@@ -305,10 +381,14 @@ export class Tank {
     const actual = Math.max(1, Math.round(rawDamage - this.armor));
     const before = this.hp;
     this.hp = Math.max(0, before - actual);
-    return before - this.hp;
+    // 受击闪白
+    this.hitFlash = 1;
+    this.applyHitFlash();
+    // 回血会让当前生命值带小数，致命一击时按剩余生命计算伤害，返回前取整避免飘字出现长小数
+    return Math.round(before - this.hp);
   }
 
-  /** 复活：回满生命并重置炮塔/隐蔽/后坐状态（保留等级、金币与经验） */
+  /** 复活：回满生命并重置炮塔/隐蔽/后坐/受击闪白状态（保留等级、金币与经验） */
   respawn(): void {
     this.hp = this.maxHp;
     this.turretYaw = 0;
@@ -317,6 +397,8 @@ export class Tank {
     this.terrainSpeedFactor = 1;
     this.respawnTimer = 0;
     this.eliminated = false;
+    this.hitFlash = 0;
+    this.applyHitFlash();
   }
 
   /** 获得经验；返回本次是否发生了升级 */
@@ -352,9 +434,11 @@ export class Tank {
     this.hp = Math.max(0, this.hp - Math.max(0, amount));
   }
 
-  /** 回复生命值 */
-  heal(amount: number): void {
+  /** 回复生命值（不超过生命上限），返回实际回复量 */
+  heal(amount: number): number {
+    const before = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + Math.max(0, amount));
+    return this.hp - before;
   }
 
   /** 异步加载 FBX 模型替换占位模型，失败时保留占位模型 */
@@ -373,6 +457,12 @@ export class Tank {
       if (object instanceof THREE.Mesh) {
         object.castShadow = true;
         object.receiveShadow = true;
+        // 材质按坦克独立克隆，避免受击闪白等效果影响其他坦克
+        if (Array.isArray(object.material)) {
+          object.material = object.material.map((material) => material.clone());
+        } else if (object.material) {
+          object.material = object.material.clone();
+        }
       }
     });
 
@@ -427,6 +517,8 @@ export class Tank {
     // 移除占位模型并释放其资源
     this.removePlaceholder();
     this.group.add(fbx);
+    this.collectFlashMaterials(fbx);
+    this.applyHitFlash();
 
     // 同步加载期间已经累积的炮塔朝向
     if (turretYaw) {
@@ -438,6 +530,16 @@ export class Tank {
   async loadObjModel(url: string = TANK_OBJ_URL): Promise<void> {
     const template = await loadObjModelTemplate(url);
     const model = template.clone(true);
+    // 模板材质被所有 AI 共享，这里为每辆坦克克隆独立材质（受击闪白互不影响）
+    model.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        if (Array.isArray(object.material)) {
+          object.material = object.material.map((material) => material.clone());
+        } else if (object.material) {
+          object.material = object.material.clone();
+        }
+      }
+    });
     model.updateMatrixWorld(true);
 
     // 让模型底部贴地
@@ -447,6 +549,8 @@ export class Tank {
     this.rig = null;
     this.removePlaceholder();
     this.group.add(model);
+    this.collectFlashMaterials(model);
+    this.applyHitFlash();
   }
 
   private removePlaceholder(): void {
@@ -465,6 +569,12 @@ export class Tank {
   }
 
   update(dt: number, input: TankInput): void {
+    // 受击闪白衰减
+    if (this.hitFlash > 0) {
+      this.hitFlash = Math.max(0, this.hitFlash - dt / HIT_FLASH_DURATION);
+      this.applyHitFlash();
+    }
+
     this.group.rotation.y += input.turn * TURN_SPEED * dt;
 
     if (input.forward !== 0) {
