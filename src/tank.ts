@@ -22,6 +22,11 @@ export interface TankInput {
   /** 可选：炮塔自动瞄准的世界坐标（桌面鼠标 / 手机自动瞄准 / AI 自动攻击） */
   aimX?: number;
   aimZ?: number;
+  /**
+   * 无瞄准目标且无手动炮塔输入时，是否让炮管自动回正到车体正前方。
+   * 手机玩家（自动瞄准）与 AI 为 true；PC 玩家为 false，保留最后的炮塔角度不回正。
+   */
+  autoRecenterTurret?: boolean;
 }
 
 export interface Shot {
@@ -36,6 +41,8 @@ export const MOVE_SPEED = 7.5;
 const TURN_SPEED = 1.9;
 const TURRET_SPEED = 2.2;
 const TURRET_AIM_SPEED = 5.5;
+/** 非战斗状态（无瞄准目标且无手动转动输入）时炮塔回正到车体正前方的角速度（弧度/秒） */
+const TURRET_RETURN_SPEED = 3.2;
 const WHEEL_RADIUS = 0.42;
 const BOUND_MARGIN = 1.7;
 /** 受击闪白持续时间（秒） */
@@ -240,6 +247,8 @@ export class Tank {
 
   private placeholder: PlaceholderRig | null = null;
   private rig: FbxRig | null = null;
+  /** OBJ 坦克的炮塔枢轴组（炮塔本体 / 舱盖 / 炮管 / 炮口制退器），随 turretYaw 旋转 */
+  private objTurret: THREE.Object3D | null = null;
 
   private turretYaw = 0;
   private recoil = 0;
@@ -517,6 +526,7 @@ export class Tank {
     // 移除占位模型并释放其资源
     this.removePlaceholder();
     this.group.add(fbx);
+    this.objTurret = null;
     this.collectFlashMaterials(fbx);
     this.applyHitFlash();
 
@@ -540,6 +550,29 @@ export class Tank {
         }
       }
     });
+    // 把 OBJ 中的炮塔部件归到一个枢轴组，让 AI 坦克的炮管能真正随炮塔逻辑方向转动，
+    // 避免出现“炮管视觉上仍朝前、炮弹却从车体后方/屁股射出”的错位
+    const turretPivot = new THREE.Group();
+    turretPivot.name = 'QTank_Turret_Pivot';
+    const turretPivotPosition = new THREE.Vector3(0, 1.43, -0.15);
+    turretPivot.position.copy(turretPivotPosition);
+    let turretPartCount = 0;
+    for (const partName of ['turret_body', 'hatch', 'barrel', 'barrel_brake']) {
+      const part = model.getObjectByName(partName);
+      if (!part) {
+        continue;
+      }
+      // OBJ 顶点使用模型坐标（部件自身位置为 0），移到枢轴原点以绕炮塔中心旋转
+      part.position.sub(turretPivotPosition);
+      turretPivot.add(part);
+      turretPartCount += 1;
+    }
+    if (turretPartCount > 0) {
+      model.add(turretPivot);
+      this.objTurret = turretPivot;
+    } else {
+      this.objTurret = null;
+    }
     model.updateMatrixWorld(true);
 
     // 让模型底部贴地
@@ -598,22 +631,38 @@ export class Tank {
       this.wheelSpin += step / WHEEL_RADIUS;
     }
 
-    if (input.aimX !== undefined && input.aimZ !== undefined) {
-      // 自动瞄准：炮塔平滑转向世界坐标目标（鼠标瞄准 / 手机自动瞄准 / AI 自动攻击）
-      const aimDx = input.aimX - this.group.position.x;
-      const aimDz = input.aimZ - this.group.position.z;
-      if (aimDx * aimDx + aimDz * aimDz > 1e-6) {
-        const targetWorldYaw = Math.atan2(aimDx, aimDz);
-        let targetLocal = targetWorldYaw - this.group.rotation.y;
-        targetLocal = Math.atan2(Math.sin(targetLocal), Math.cos(targetLocal));
-        let diff = targetLocal - this.turretYaw;
-        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        const maxStep = TURRET_AIM_SPEED * dt;
-        this.turretYaw += THREE.MathUtils.clamp(diff, -maxStep, maxStep);
-      }
-    } else {
+    const aimDx =
+      input.aimX !== undefined ? input.aimX - this.group.position.x : 0;
+    const aimDz =
+      input.aimZ !== undefined ? input.aimZ - this.group.position.z : 0;
+    const hasAimTarget =
+      input.aimX !== undefined &&
+      input.aimZ !== undefined &&
+      aimDx * aimDx + aimDz * aimDz > 1e-6;
+
+    if (hasAimTarget) {
+      // 战斗瞄准：炮塔平滑转向世界坐标目标（鼠标瞄准 / 手机自动瞄准 / AI 还手）
+      const targetWorldYaw = Math.atan2(aimDx, aimDz);
+      let targetLocal = targetWorldYaw - this.group.rotation.y;
+      targetLocal = Math.atan2(Math.sin(targetLocal), Math.cos(targetLocal));
+      let diff = targetLocal - this.turretYaw;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      const maxStep = TURRET_AIM_SPEED * dt;
+      this.turretYaw += THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+    } else if (input.turretTurn !== 0) {
+      // 手动转动炮塔
       this.turretYaw += input.turretTurn * TURRET_SPEED * dt;
+    } else if (input.autoRecenterTurret) {
+      // 非战斗状态且允许自动回正（手机自动瞄准失去目标 / AI 脱离战斗）：
+      // 炮管平滑回正到车体正前方
+      const returnStep = TURRET_RETURN_SPEED * dt;
+      if (Math.abs(this.turretYaw) <= returnStep) {
+        this.turretYaw = 0;
+      } else {
+        this.turretYaw -= Math.sign(this.turretYaw) * returnStep;
+      }
     }
+    // 否则（PC 玩家）保持当前炮塔角度，不自动回正
     this.turretYaw = Math.atan2(Math.sin(this.turretYaw), Math.cos(this.turretYaw));
 
     // 开火后炮管回弹
@@ -657,6 +706,9 @@ export class Tank {
       for (const wheel of placeholder.wheels) {
         wheel.rotation.x = this.wheelSpin;
       }
+    } else if (this.objTurret) {
+      // OBJ 方块坦克：旋转炮塔枢轴组，让炮管视觉朝向与逻辑炮塔方向一致
+      this.objTurret.rotation.y = this.turretYaw;
     }
   }
 
@@ -682,12 +734,12 @@ export class Tank {
         .transformDirection(this.placeholder.muzzle.matrixWorld)
         .normalize();
     } else {
-      // OBJ/无骨骼模型：按车体朝向 + 炮塔相对转角计算炮口与方向
+      // OBJ/无骨骼模型：按车体朝向 + 炮塔相对转角计算炮口与方向（与视觉炮塔旋转一致）
       const worldYaw = this.group.rotation.y + this.turretYaw;
       direction.set(Math.sin(worldYaw), 0, Math.cos(worldYaw)).normalize();
       origin.set(
         this.group.position.x + direction.x * 2.2,
-        1.5,
+        1.8,
         this.group.position.z + direction.z * 2.2,
       );
     }

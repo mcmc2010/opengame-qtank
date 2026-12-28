@@ -2916,10 +2916,15 @@ function updateEnemy(enemy: Enemy, dt: number): void {
           attacker.group.position.z,
         );
       if (canFire) {
+        // AI 必须让炮塔（炮管）真正对准玩家后才开火，误差超过阈值时继续转向、
+        // 避免炮管还没转过来、炮弹就从侧面或车体后方射出
         const desiredYaw = Math.atan2(adx, adz);
         let yawDiff = desiredYaw - enemyTank.turretYawWorld;
         yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
-        if (Math.abs(yawDiff) < 0.2 && enemy.fireCooldown === 0) {
+        if (
+          Math.abs(yawDiff) < COMBAT_CONFIG.AI_FIRE_AIM_TOLERANCE &&
+          enemy.fireCooldown === 0
+        ) {
           fireShell(enemyTank);
           enemy.fireCooldown = COMBAT_CONFIG.AI_FIRE_COOLDOWN;
         }
@@ -2936,6 +2941,7 @@ function updateEnemy(enemy: Enemy, dt: number): void {
     turretTurn: 0,
     aimX: attackAimX,
     aimZ: attackAimZ,
+    autoRecenterTurret: true,
   });
   if (hitsObstacle(pos) || hitsOtherTank(enemyTank, pos)) {
     pos.x = prevX;
@@ -3093,6 +3099,8 @@ renderer.setAnimationLoop(() => {
     turretTurn,
     aimX: playerAimX,
     aimZ: playerAimZ,
+    // 仅手机自动瞄准在失去目标时回正；PC 玩家保留最后的炮塔角度不回正
+    autoRecenterTurret: mobileMode,
   });
   if (
     playerTank.isAlive &&

@@ -130,6 +130,8 @@ export const COMBAT_CONFIG = {
     /** AI 自动攻击（AutoAttack=true 时生效）的射程与开火间隔 */
     AI_ATTACK_RANGE: 24,
     AI_FIRE_COOLDOWN: 0.9,
+    /** AI 开火时炮塔（炮管）方向与目标方向允许的最大角度误差（弧度，约 7°） */
+    AI_FIRE_AIM_TOLERANCE: 0.12,
     /** 最低级智力 AI：被敌方炮弹击中后的还手持续时间（秒），期间瞄准并还击攻击者 */
     AI_RETALIATE_TIME: 6,
     /** 炮弹：水平飞行速度、最大射程（水平距离，到达后落地消失）、重力 */
