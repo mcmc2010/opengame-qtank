@@ -29,3 +29,7 @@ export const TANK_OBJ_URL = `${GAME_DATA}/QTank_Placeholder.obj`;
 
 // ---------- 音效 ----------
 export const SOUND_FIRE = `${SOUNDS}/fire_01.wav`;
+
+// ---------- 图片 ----------
+/** 启动加载画面背景图：public/GameData/Resources/Images/Loading_00.png */
+export const LOADING_BG = `${GAME_DATA}/Resources/Images/Loading_00.png`;

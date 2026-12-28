@@ -5,7 +5,7 @@ import { ARENA_HALF_DEPTH, ARENA_HALF_WIDTH } from './arena';
 import { isMobileMode, isTouchDevice } from './device';
 import { MatchStats } from './stats';
 import { SoundManager } from './audio';
-import { SOUND_FIRE } from './resources';
+import { LOADING_BG, SOUND_FIRE } from './resources';
 import {
   AIPLAYER_SETTINGS,
   COIN_CONFIG,
@@ -30,15 +30,126 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 container.appendChild(renderer.domElement);
 
+// ---------- 启动加载画面：等待资源与玩家初始化完成后淡出 ----------
+const loadingScreenEl = document.getElementById('loading-screen');
+const loadingBarEl = document.getElementById('loading-bar');
+const loadingFillEl = document.getElementById('loading-bar-fill');
+const loadingStatusEl = document.getElementById('loading-status');
+const loadingPercentEl = document.getElementById('loading-percent');
+if (loadingScreenEl) {
+  loadingScreenEl.style.backgroundImage = `url("${LOADING_BG}")`;
+}
+
+interface LoadingTask {
+  label: string;
+  weight: number;
+  done: boolean;
+}
+const loadingTasks: LoadingTask[] = [];
+let loadingDisplayed = 0;
+let loadingDone = false;
+
+/** 登记一个初始化任务：成功或失败都计入完成进度，避免加载画面被单个资源卡死 */
+function addLoadingTask(label: string, weight: number, task: Promise<unknown>): void {
+  const entry: LoadingTask = { label, weight, done: false };
+  loadingTasks.push(entry);
+  const finish = (): void => {
+    entry.done = true;
+  };
+  task.then(finish, finish);
+}
+
+/** 预加载启动背景图（失败也 resolve，不阻塞加载流程） */
+function preloadImage(url: string): Promise<void> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve();
+    image.onerror = () => resolve();
+    image.src = url;
+  });
+}
+
+function completeLoadingScreen(): void {
+  if (loadingDone) {
+    return;
+  }
+  loadingDone = true;
+  loadingDisplayed = 100;
+  if (loadingFillEl) {
+    loadingFillEl.style.width = '100%';
+  }
+  if (loadingPercentEl) {
+    loadingPercentEl.textContent = '100%';
+  }
+  if (loadingStatusEl) {
+    loadingStatusEl.textContent = '准备就绪';
+  }
+  loadingBarEl?.setAttribute('aria-valuenow', '100');
+  loadingScreenEl?.classList.add('is-done');
+  window.setTimeout(() => {
+    if (loadingScreenEl) {
+      loadingScreenEl.hidden = true;
+    }
+  }, 550);
+}
+
+/** 每帧更新加载进度条；初始化全部完成且进度走到 100% 后触发淡出 */
+function updateLoadingScreen(dt: number): void {
+  if (!loadingScreenEl) {
+    loadingDone = true;
+    return;
+  }
+  let total = 0;
+  let done = 0;
+  let pendingLabel = '';
+  for (const task of loadingTasks) {
+    total += task.weight;
+    if (task.done) {
+      done += task.weight;
+    } else if (!pendingLabel) {
+      pendingLabel = task.label;
+    }
+  }
+  const target = total > 0 ? (done / total) * 100 : 100;
+  loadingDisplayed += (target - loadingDisplayed) * Math.min(1, dt * 10);
+  if (done >= total && loadingDisplayed > 99.2) {
+    loadingDisplayed = 100;
+  }
+  const percent = Math.max(0, Math.min(100, loadingDisplayed));
+  if (loadingFillEl) {
+    loadingFillEl.style.width = `${percent.toFixed(1)}%`;
+  }
+  if (loadingPercentEl) {
+    loadingPercentEl.textContent = `${Math.floor(percent)}%`;
+  }
+  if (loadingStatusEl) {
+    loadingStatusEl.textContent = pendingLabel || '正在进入战场…';
+  }
+  loadingBarEl?.setAttribute('aria-valuenow', String(Math.floor(percent)));
+  if (done >= total && percent >= 100) {
+    completeLoadingScreen();
+  }
+}
+
+addLoadingTask('正在加载画面资源…', 1, preloadImage(LOADING_BG));
+// 兜底：极端情况下（如网络挂起）最多等 45 秒自动结束加载画面，使用占位模型进入游戏
+window.setTimeout(() => {
+  if (!loadingDone) {
+    completeLoadingScreen();
+  }
+}, 45000);
+
 // ---------- 声音管理：多音轨（sfx 音效 / bgm 音乐 / ui 界面音）+ 多声部叠加 ----------
-const soundManager = new SoundManager({ masterVolume: 0.85 });
+// 自动化测试 / 调试可在 URL 后加 ?mute=1 静音（正常游戏不传该参数即可）
+const soundMuted = new URLSearchParams(window.location.search).get('mute') === '1';
+const soundManager = new SoundManager({ masterVolume: soundMuted ? 0 : 0.85 });
 soundManager.register('fire', {
   url: SOUND_FIRE,
   track: 'sfx',
   volume: 0.8,
   maxVoices: 6,
 });
-void soundManager.preloadAll();
+addLoadingTask('正在加载音效资源…', 2, soundManager.preloadAll());
 // 浏览器自动播放策略：首次用户交互（按键 / 点击 / 触摸）时解锁并恢复 AudioContext
 window.addEventListener('keydown', () => soundManager.unlock());
 window.addEventListener('pointerdown', () => soundManager.unlock());
@@ -168,9 +279,11 @@ const playerTank = new Tank(PLAYER_SETTINGS, 'player');
   const z = -(ARENA_HALF_DEPTH - 4.5);
   playerTank.setSpawnPoint(x, z, Math.atan2(-x, -z)); // 朝向战场中心
   scene.add(playerTank.group);
-  playerTank.loadModel().catch((error: unknown) => {
+  const playerModelTask = playerTank.loadModel().catch((error: unknown) => {
     console.error('玩家坦克 FBX 模型加载失败，继续使用占位模型：', error);
   });
+  // 玩家 FBX 模型是主要耗时项，权重最大；加载完成前保持启动画面
+  addLoadingTask('正在加载玩家坦克模型…', 6, playerModelTask);
 }
 
 interface Enemy {
@@ -260,9 +373,10 @@ for (let i = 0; i < ENEMY_COUNT; i += 1) {
   scene.add(enemyTank.group);
   allTanks.push(enemyTank);
   // AI 坦克使用方块坦克 OBJ 模型
-  enemyTank.loadObjModel().catch((error: unknown) => {
+  const enemyModelTask = enemyTank.loadObjModel().catch((error: unknown) => {
     console.error('敌方坦克 OBJ 模型加载失败，继续使用占位模型：', error);
   });
+  addLoadingTask('正在加载敌方坦克模型…', 1, enemyModelTask);
   const enemy: Enemy = {
     tank: enemyTank,
     name: `AI ${i + 1}`,
@@ -1338,6 +1452,7 @@ const gameOverReasonEl = document.getElementById('game-over-reason');
 const gameOverStatsEl = document.getElementById('game-over-stats');
 const gameOverRestartEl = document.getElementById('game-over-restart');
 const maxLevelWarningEl = document.getElementById('max-level-warning');
+const defeatBannerEl = document.getElementById('defeat-banner');
 const settingsToggleEl = document.getElementById('settings-toggle');
 const settingsPanelEl = document.getElementById('settings-panel');
 const settingsCloseEl = document.getElementById('settings-close');
@@ -1672,21 +1787,11 @@ function renderGameOverStats(): void {
     <div class="game-over-note">伤害 = 命中敌方坦克造成的实际伤害 · 抗伤 = 被敌方炮弹命中承受的实际伤害</div>`;
 }
 
-function showGameOver(team: 'player' | 'ai', reason: string): void {
-  if (gameOver) {
-    return;
+/** 弹出结算面板（胜负共用同一套面板与统计列表，仅通过 is-defeat 切换标题配色） */
+function revealGameOverPanel(playerWon: boolean, reason: string): void {
+  if (defeatBannerEl) {
+    defeatBannerEl.hidden = true;
   }
-  gameOver = true;
-  resetMobileControls();
-  aimMarker.visible = false;
-  if (maxLevelWarningEl) {
-    maxLevelWarningEl.hidden = true;
-  }
-  if (respawnToastEl) {
-    respawnToastEl.hidden = true;
-  }
-
-  const playerWon = team === 'player';
   if (gameOverTitleEl) {
     gameOverTitleEl.textContent = playerWon ? '胜利' : '失败';
   }
@@ -1696,12 +1801,55 @@ function showGameOver(team: 'player' | 'ai', reason: string): void {
   if (gameOverReasonEl) {
     gameOverReasonEl.textContent = reason;
   }
-  // 胜负共用同一套结算面板与统计列表，仅通过 is-defeat 切换标题配色
-  renderGameOverStats();
+  // 先确保结算弹窗显示，再渲染统计列表：即使统计渲染出现异常也不会挡住结算界面
   if (gameOverEl) {
     gameOverEl.classList.toggle('is-defeat', !playerWon);
     gameOverEl.hidden = false;
   }
+  try {
+    renderGameOverStats();
+  } catch (error) {
+    console.error('结算统计渲染失败：', error);
+  }
+}
+
+function showGameOver(team: 'player' | 'ai', reason: string): void {
+  if (gameOver) {
+    return;
+  }
+  // 立即冻结对局（主循环仍会继续播放击毁粒子、飘字等视觉特效）
+  gameOver = true;
+  resetMobileControls();
+  aimMarker.visible = false;
+  // 结束瞬间收起黄色提醒条与复活飘条
+  if (maxLevelWarningEl) {
+    maxLevelWarningEl.hidden = true;
+  }
+  if (respawnToastEl) {
+    respawnToastEl.hidden = true;
+  }
+
+  const playerWon = team === 'player';
+  if (playerWon) {
+    // 胜利：直接弹出结算面板
+    revealGameOverPanel(true, reason);
+    return;
+  }
+
+  // 失败：先弹出红色阵亡提示“玩家阵亡 · 本局失败”，停留 DEFEAT_SETTLEMENT_DELAY 秒后
+  // 再弹出失败结算面板（期间对局已冻结，只播放击毁特效）
+  if (defeatBannerEl) {
+    defeatBannerEl.hidden = true;
+    // 重置弹出动画，保证每次失败都能重新播放
+    void defeatBannerEl.offsetWidth;
+    defeatBannerEl.hidden = false;
+  }
+  window.setTimeout(
+    () => {
+      revealGameOverPanel(false, reason);
+    },
+    Math.max(0, COMBAT_CONFIG.DEFEAT_SETTLEMENT_DELAY * 1000),
+  );
 }
 
 function checkGameOver(): void {
@@ -1917,6 +2065,32 @@ function syncDeviceMode(collapseIfMobile = false): void {
 }
 
 syncDeviceMode(true);
+
+// ---------- PC 端控制台测试命令 ----------
+// 在浏览器开发者工具控制台输入 maxAiLevel()，即可把 5 辆 AI 全部升到 Lv.10，
+// 方便快速测试“敌方全员满级 · 玩家阵亡即结束”和失败结算界面（仅 PC 模式注册）
+if (!mobileMode) {
+  (
+    window as typeof window & { maxAiLevel?: () => string }
+  ).maxAiLevel = (): string => {
+    for (const enemy of enemies) {
+      const tank = enemy.tank;
+      let leveled = false;
+      while (!tank.isMaxLevel) {
+        const need = Math.max(1, tank.expToNext - tank.exp);
+        if (!tank.gainExp(need)) {
+          break;
+        }
+        leveled = true;
+      }
+      if (leveled) {
+        pulseLevelUp(tank);
+      }
+    }
+    updateTankHud();
+    return '已将所有 AI 升到 Lv.10：敌方全员满级，玩家阵亡即结束';
+  };
+}
 
 leaderboardToggleEl?.addEventListener('click', () => {
   if (!mobileMode) {
@@ -3023,6 +3197,30 @@ window.addEventListener('resize', () => {
   }
 });
 
+/** 仅更新视觉特效（爆炸球、粒子、冲击波、炮口火光与飘字）；失败结算前的短暂停顿期间也继续播放 */
+function updateEffects(dt: number): void {
+  for (let i = bursts.length - 1; i >= 0; i -= 1) {
+    const burst = bursts[i];
+    burst.age += dt;
+    const progress = burst.age / BURST_DURATION;
+    if (progress >= 1) {
+      scene.remove(burst.mesh);
+      (burst.mesh.material as THREE.Material).dispose();
+      bursts.splice(i, 1);
+      continue;
+    }
+    burst.mesh.scale.setScalar(0.4 + progress * 4);
+    (burst.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - progress);
+  }
+  fireParticles.update(dt);
+  smokeParticles.update(dt);
+  updateShockwaves(dt);
+  updateMuzzleFlashes(dt);
+  updateFloatingPopups(rewardFloats, dt);
+  updateFloatingPopups(damageFloats, dt);
+  updateFloatingPopups(healFloats, dt);
+}
+
 // ---------- 主循环 ----------
 const clock = new THREE.Clock();
 let fireCooldown = 0;
@@ -3031,8 +3229,20 @@ renderer.setAnimationLoop(() => {
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
 
-  // 游戏结束后冻结对局，只保留渲染（显示结算弹窗）
+  // 启动加载画面淡出前冻结对局：只更新进度条并渲染场景，玩家初始化完成后再开始游戏
+  if (!loadingDone) {
+    updateLoadingScreen(dt);
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // 每帧兜底检查胜负条件：即使事件结算时遗漏（例如玩家阵亡等待复活期间敌方升到全员满级），
+  // 只要满足失败/胜利条件也立即弹出结算界面；结束后冻结对局，只保留渲染
+  checkGameOver();
   if (gameOver) {
+    // 对局已冻结：仍继续播放击毁爆炸粒子、冲击波、伤害飘字等视觉特效
+    // （失败时先显示“玩家阵亡 · 本局失败”约 1 秒，再弹出失败结算面板）
+    updateEffects(dt);
     renderer.render(scene, camera);
     return;
   }
@@ -3163,10 +3373,6 @@ renderer.setAnimationLoop(() => {
 
   // 头顶血条与等级标签跟随坦克
   updateTankLabels();
-  // 吃金币/击杀奖励飘字、伤害数字与回血数字
-  updateFloatingPopups(rewardFloats, dt);
-  updateFloatingPopups(damageFloats, dt);
-  updateFloatingPopups(healFloats, dt);
   // 小地图打开时实时刷新
   if (minimapOpen) {
     drawMinimap();
@@ -3285,25 +3491,8 @@ renderer.setAnimationLoop(() => {
     }
   }
 
-  // 爆炸球特效
-  for (let i = bursts.length - 1; i >= 0; i -= 1) {
-    const burst = bursts[i];
-    burst.age += dt;
-    const progress = burst.age / BURST_DURATION;
-    if (progress >= 1) {
-      scene.remove(burst.mesh);
-      (burst.mesh.material as THREE.Material).dispose();
-      bursts.splice(i, 1);
-      continue;
-    }
-    burst.mesh.scale.setScalar(0.4 + progress * 4);
-    (burst.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - progress);
-  }
-  // 粒子、冲击波、炮口火光
-  fireParticles.update(dt);
-  smokeParticles.update(dt);
-  updateShockwaves(dt);
-  updateMuzzleFlashes(dt);
+  // 爆炸球 / 粒子 / 冲击波 / 炮口火光 / 飘字
+  updateEffects(dt);
 
   renderer.render(scene, camera);
 });

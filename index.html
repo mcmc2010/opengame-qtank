@@ -43,6 +43,104 @@
       html.is-mobile canvas {
         cursor: default;
       }
+      /* 启动加载画面（背景图由 resources.ts 的 LOADING_BG 设置，此处为兜底渐变） */
+      .loading-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 0 24px max(34px, 7vh);
+        background-color: #cbb5ff;
+        background-image: linear-gradient(160deg, #cdb8ff 0%, #e7b7f1 45%, #ffc9dd 100%);
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+        opacity: 1;
+        transition:
+          opacity 0.45s ease,
+          visibility 0.45s ease;
+      }
+      .loading-screen.is-done {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .loading-screen[hidden] {
+        display: none;
+      }
+      .loading-content {
+        width: min(440px, 72vw);
+        text-align: center;
+        filter: drop-shadow(0 4px 14px rgba(48, 24, 96, 0.35));
+      }
+      .loading-brand {
+        margin-bottom: 12px;
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: 8px;
+        color: #fff;
+        text-shadow:
+          0 2px 0 rgba(255, 255, 255, 0.35),
+          0 4px 16px rgba(72, 36, 140, 0.45);
+      }
+      .loading-bar {
+        position: relative;
+        height: 14px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.4);
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        box-shadow:
+          inset 0 2px 6px rgba(72, 36, 140, 0.25),
+          0 4px 16px rgba(72, 36, 140, 0.25);
+      }
+      .loading-bar-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 0%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #ff7aa8 0%, #ffd166 55%, #6fe7ff 100%);
+        box-shadow: 0 0 12px rgba(255, 255, 255, 0.6);
+        transition: width 0.12s linear;
+      }
+      .loading-info {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 8px;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-shadow: 0 2px 8px rgba(72, 36, 140, 0.5);
+      }
+      .loading-percent {
+        min-width: 44px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      html.is-mobile .loading-screen {
+        padding: 0 16px max(16px, 4vh);
+      }
+      html.is-mobile .loading-content {
+        width: min(360px, 60vw);
+      }
+      html.is-mobile .loading-brand {
+        margin-bottom: 6px;
+        font-size: 20px;
+        letter-spacing: 6px;
+      }
+      html.is-mobile .loading-bar {
+        height: 10px;
+        border-width: 1.5px;
+      }
+      html.is-mobile .loading-info {
+        margin-top: 5px;
+        font-size: 10px;
+      }
       .hud {
         position: fixed;
         left: 20px;
@@ -894,7 +992,7 @@
         letter-spacing: 0.5px;
         color: rgba(255, 190, 200, 0.85);
       }
-      /* 敌方全员满级警示条：此时玩家阵亡会立即结束对局 */
+      /* 黄色提醒条：敌方全员满级时提示玩家“阵亡即结束”（只是预告，不是失败） */
       .max-level-warning {
         position: fixed;
         left: 50%;
@@ -903,16 +1001,16 @@
         z-index: 8;
         padding: 6px 16px;
         border-radius: 999px;
-        background: rgba(120, 24, 36, 0.9);
-        border: 1px solid rgba(255, 120, 140, 0.72);
+        background: rgba(92, 66, 10, 0.92);
+        border: 1px solid rgba(255, 209, 102, 0.85);
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
-        color: #ffe1e6;
+        color: #fff3c4;
         font-size: 12px;
         font-weight: 800;
         letter-spacing: 0.5px;
         white-space: nowrap;
         pointer-events: none;
-        animation: max-level-pulse 1.5s ease-in-out infinite;
+        animation: max-level-pulse 1.6s ease-in-out infinite;
       }
       .max-level-warning[hidden] {
         display: none;
@@ -922,12 +1020,47 @@
         100% {
           box-shadow:
             0 4px 16px rgba(0, 0, 0, 0.45),
-            0 0 0 rgba(255, 90, 110, 0);
+            0 0 0 rgba(255, 200, 80, 0);
         }
         50% {
           box-shadow:
             0 4px 16px rgba(0, 0, 0, 0.45),
-            0 0 16px rgba(255, 90, 110, 0.6);
+            0 0 16px rgba(255, 200, 80, 0.55);
+        }
+      }
+      /* 红色阵亡提示：玩家阵亡瞬间弹出，约 1 秒后再弹出失败结算面板 */
+      .defeat-banner {
+        position: fixed;
+        left: 50%;
+        top: 12%;
+        transform: translateX(-50%);
+        z-index: 30;
+        padding: 10px 28px;
+        border-radius: 999px;
+        background: rgba(150, 22, 40, 0.94);
+        border: 2px solid rgba(255, 120, 140, 0.9);
+        box-shadow:
+          0 6px 24px rgba(0, 0, 0, 0.5),
+          0 0 24px rgba(255, 80, 110, 0.45);
+        color: #fff0f2;
+        font-size: 20px;
+        font-weight: 900;
+        letter-spacing: 3px;
+        white-space: nowrap;
+        pointer-events: none;
+        animation: defeat-drop 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+      }
+      .defeat-banner[hidden] {
+        display: none;
+      }
+      @keyframes defeat-drop {
+        0% {
+          opacity: 0;
+          transform: translateX(-50%) scale(1.6);
+        }
+        100% {
+          opacity: 1;
+          transform: translateX(-50%) scale(1);
         }
       }
       .game-over-stats {
@@ -1053,6 +1186,13 @@
         top: 8px;
         padding: 4px 12px;
         font-size: 10px;
+      }
+      html.is-mobile .defeat-banner {
+        top: 10%;
+        padding: 6px 16px;
+        border-width: 1.5px;
+        font-size: 13px;
+        letter-spacing: 2px;
       }
       html.is-mobile .game-over-stats {
         margin-bottom: 6px;
@@ -1722,6 +1862,25 @@
         .damage-pop.kill {
           font-size: 22px;
         }
+        .loading-content {
+          width: 560px;
+        }
+        .loading-brand {
+          margin-bottom: 16px;
+          font-size: 42px;
+          letter-spacing: 12px;
+        }
+        .loading-bar {
+          height: 18px;
+          border-width: 3px;
+        }
+        .loading-info {
+          margin-top: 12px;
+          font-size: 18px;
+        }
+        .loading-percent {
+          min-width: 64px;
+        }
         .game-over-card {
           width: 820px;
           max-height: 94vh;
@@ -1744,6 +1903,11 @@
           top: 22px;
           padding: 8px 22px;
           font-size: 16px;
+        }
+        .defeat-banner {
+          padding: 12px 34px;
+          font-size: 26px;
+          letter-spacing: 4px;
         }
         .game-over-stats {
           font-size: 16px;
@@ -1924,6 +2088,31 @@
     </style>
   </head>
   <body>
+    <div
+      id="loading-screen"
+      class="loading-screen"
+      role="status"
+      aria-live="polite"
+      aria-label="游戏加载中"
+    >
+      <div class="loading-content">
+        <div class="loading-brand">QTANK</div>
+        <div
+          class="loading-bar"
+          id="loading-bar"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div class="loading-bar-fill" id="loading-bar-fill"></div>
+        </div>
+        <div class="loading-info">
+          <span class="loading-status" id="loading-status">正在初始化…</span>
+          <span class="loading-percent" id="loading-percent">0%</span>
+        </div>
+      </div>
+    </div>
     <div id="app"></div>
     <div class="hud">
       <h1>QTANK</h1>
@@ -2018,6 +2207,7 @@
     <div id="labels"></div>
     <div id="respawn-toast" class="respawn-toast" hidden></div>
     <div id="max-level-warning" class="max-level-warning" hidden>敌方全员满级 · 玩家阵亡即结束</div>
+    <div id="defeat-banner" class="defeat-banner" hidden>玩家阵亡 · 本局失败</div>
     <div id="game-over" class="game-over" hidden>
       <div class="game-over-card">
         <div class="game-over-title" id="game-over-title">游戏结束</div>

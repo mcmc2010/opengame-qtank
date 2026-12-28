@@ -113,6 +113,8 @@ export const LEVEL_CONFIG = {
 export const COMBAT_CONFIG = {
     /** 被击毁后的复活时间（秒） */
     RESPAWN_TIME: 5,
+    /** 失败时：玩家阵亡先弹出红色“玩家阵亡 · 本局失败”提示，延迟多少秒后再弹出结算界面 */
+    DEFEAT_SETTLEMENT_DELAY: 1,
     /** 击毁敌方坦克：击杀者获得的金币（按目标连续阵亡次数取：第 1~5 次及以后） */
     KILL_COINS: [100, 50, 30, 10, 1],
     KILL_EXP: 200,
