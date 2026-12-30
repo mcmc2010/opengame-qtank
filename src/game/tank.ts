@@ -4,8 +4,9 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { ARENA_HALF_DEPTH, ARENA_HALF_WIDTH } from './arena';
 import {
   CHARACTER_SETTING,
+  DEFAULT_PLAYER_VEHICLE,
   LEVEL_CONFIG,
-  PLAYER_SETTINGS,
+  VEHICLE_SETTINGS,
   expToNextLevel,
   getLevelSettings,
 } from './const';
@@ -259,7 +260,10 @@ export class Tank {
   private hitFlashApplied = false;
   private flashMaterials: FlashMaterial[] = [];
 
-  constructor(baseSettings: CHARACTER_SETTING = PLAYER_SETTINGS, team: TeamId = 'player') {
+  constructor(
+    baseSettings: CHARACTER_SETTING = VEHICLE_SETTINGS[DEFAULT_PLAYER_VEHICLE],
+    team: TeamId = 'player',
+  ) {
     this.baseSettings = baseSettings;
     this.team = team;
     this.settings = getLevelSettings(baseSettings, 1);
@@ -366,6 +370,16 @@ export class Tank {
   /** 每秒自动回血（被动回血 buff，0 表示没有） */
   get regen(): number {
     return this.settings.Regen;
+  }
+
+  /** 攻击距离（射程，世界单位）：由载具基础属性决定，不随等级成长 */
+  get attackRange(): number {
+    return this.settings.Range;
+  }
+
+  /** 载具类型标识（classic / candy / none） */
+  get vehicleId(): string {
+    return this.settings.Id;
   }
 
   /** 炮塔当前世界朝向（弧度，+Z 为 0，向 +X 为正） */

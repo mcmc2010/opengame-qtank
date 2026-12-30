@@ -368,6 +368,15 @@ html.is-mobile .game-over-restart {
 .stat-cell.armor .stat-value {
   color: #8cc8ff;
 }
+.stat-cell.range {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.stat-cell.range .stat-value {
+  color: #ffd166;
+}
 .stat-cell.speed .stat-value {
   padding-top: 2px;
   font-size: 15px;

@@ -2,8 +2,13 @@
  * 数值配置集中定义于本文件；修改规则或数值后，请同步更新 docs/RULES.md 与 README.md。
  */
 
+/** 载具（坦克）类型标识：classic 经典坦克 / candy 糖果坦克 / none 占位与 AI 基础坦克 */
+export type VehicleId = 'classic' | 'candy' | 'none';
+
 /** 坦克基础属性（1 级时的数值） */
 export class CHARACTER_SETTING {
+    /** 载具类型标识（如 classic / candy / none），升级与克隆时保留 */
+    Id: VehicleId;
     HP: number;
     Speed: number;
     Damage: number;
@@ -17,64 +22,115 @@ export class CHARACTER_SETTING {
     AutoAttack: boolean;
     /**
      * 每秒自动回血（被动回血 buff）：0 表示没有该 buff。
-     * 属于坦克自身特性（由基础属性决定并随等级成长），目前只有玩家初始坦克拥有，
+     * 属于坦克自身特性（由基础属性决定并随等级成长），目前只有玩家坦克拥有，
      * 其它/AI 坦克默认没有。
      */
     Regen: number;
+    /**
+     * 攻击距离（射程，世界坐标单位，水平距离）：每辆坦克可不同，不随等级成长。
+     * 决定该坦克发射的炮弹最大飞行距离（到射程后落地消失），同时决定：
+     * - 手机自动瞄准 / “自动”残血锁定的最大距离；
+     * - AI 还手时可开火的最大距离。
+     */
+    Range: number;
 
     constructor(
+        Id: VehicleId,
         HP: number,
         Speed: number,
         Damage: number,
         Armor = 0,
         AutoAttack = true,
-        Regen = 0
+        Regen = 0,
+        Range = 28
     ) {
+        this.Id = Id;
         this.HP = HP;
         this.Speed = Speed;
         this.Damage = Damage;
         this.Armor = Armor;
         this.AutoAttack = AutoAttack;
         this.Regen = Regen;
+        this.Range = Range;
     }
 
     clone(): CHARACTER_SETTING {
         return new CHARACTER_SETTING(
+            this.Id,
             this.HP,
             this.Speed,
             this.Damage,
             this.Armor,
             this.AutoAttack,
-            this.Regen
+            this.Regen,
+            this.Range
         );
     }
 }
 
-/**
- * 玩家初始坦克属性：没有自动攻击，但拥有初级坦克小福利——每秒自动回血 10 点
- * （随等级成长），方便玩家上手。
- */
-export const PLAYER_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
+// 1: 经典坦克（均衡标准型：射程 24；更远的射程留给后续狙击型坦克）
+export const VEHICLE_CLASSIC_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
+    "classic",
     1000,
     1.0,
     100,
     20,
     false,
-    10
+    // 回血
+    10,
+    // 攻击距离，
+    24
 );
+
+// 2: 糖果坦克（高速高攻型，玩家默认：射程 28）
+export const VEHICLE_CANDY_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
+    "candy",
+    900,
+    1.5,
+    110,
+    15,
+    false,
+    // 回血
+    10,
+    // 攻击距离
+    28
+);
+
 
 /**
  * AI 基础属性；AutoAttack 默认开启（最低级智力 AI：只有被玩家击中后才还手，
  * 不会主动追击或开火）；没有回血 buff（Regen = 0）。
  */
-export const AIPLAYER_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
+// 0: 占位 AI（主要用于AI：射程 24，与旧版 AI_ATTACK_RANGE 一致）
+export const VEHICLE_BASE_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
+    "none",
     1000,
     1.0,
     100,
     20,
     true,
-    0
+    // 回血
+    0,
+    // 攻击距离
+    24
 );
+
+/** 所有载具配置表（按 VehicleId 索引，后续载具选择界面可直接读取） */
+export const VEHICLE_SETTINGS: Record<VehicleId, CHARACTER_SETTING> = {
+    classic: VEHICLE_CLASSIC_SETTINGS,
+    candy: VEHICLE_CANDY_SETTINGS,
+    none: VEHICLE_BASE_SETTINGS,
+};
+
+/** 玩家当前默认使用的载具：糖果坦克（candy） */
+export const DEFAULT_PLAYER_VEHICLE: VehicleId = 'candy';
+
+/** 玩家默认坦克属性（= 默认载具 candy 的属性） */
+export const PLAYER_SETTINGS: CHARACTER_SETTING =
+    VEHICLE_SETTINGS[DEFAULT_PLAYER_VEHICLE];
+
+/** AI 坦克使用的基础属性（= VEHICLE_BASE_SETTINGS） */
+export const AIPLAYER_SETTINGS: CHARACTER_SETTING = VEHICLE_BASE_SETTINGS;
 
 /** 队伍：玩家的队伍只有玩家自己，AI 1~5 同属一个 AI 队 */
 export type TeamId = 'player' | 'ai';
@@ -129,19 +185,18 @@ export const COMBAT_CONFIG = {
     KILL_HEAL: 500,
     KILL_BOUNTY_GAIN: 50,
     KILL_BOUNTY_MAX: 250,
-    /** AI 自动攻击（AutoAttack=true 时生效）的射程与开火间隔 */
-    AI_ATTACK_RANGE: 24,
+    /** AI 自动攻击（AutoAttack=true 时生效）的开火间隔（射程取 AI 坦克自身 Range） */
     AI_FIRE_COOLDOWN: 0.9,
     /** AI 开火时炮塔（炮管）方向与目标方向允许的最大角度误差（弧度，约 7°） */
     AI_FIRE_AIM_TOLERANCE: 0.12,
     /** 最低级智力 AI：被敌方炮弹击中后的还手持续时间（秒），期间瞄准并还击攻击者 */
     AI_RETALIATE_TIME: 6,
-    /** 炮弹：水平飞行速度、最大射程（水平距离，到达后落地消失）、重力 */
+    /**
+     * 炮弹：水平飞行速度与重力；最大射程取发射者坦克自身的 Range（见各载具配置）。
+     * 手机自动瞄准最大距离、AI 还手最大开火距离也都取各自坦克的 Range。
+     */
     SHELL_SPEED: 42,
-    SHELL_RANGE: 28,
     SHELL_GRAVITY: 22,
-    /** 手机自动瞄准敌人的最大距离（与炮弹射程一致） */
-    MOBILE_AIM_RANGE: 28,
     /**
      * 自动瞄准“自动”模式：当前锁定目标血量低于其生命上限的该比例（10%）时视为残血，
      * 不切换目标直到击毁或离开射程；否则攻击距离最近的敌人。
@@ -180,13 +235,15 @@ export function getLevelSettings(
     const regen = Number(
         (base.Regen * (1 + LEVEL_CONFIG.REGEN_GROWTH * lv)).toFixed(1)
     );
-    // AutoAttack 与 Regen（回血 buff）都保留：升级/克隆不会丢失
+    // Id / AutoAttack / Regen / Range 都保留：升级/克隆不会丢失（Range 不随等级变化）
     return new CHARACTER_SETTING(
+        base.Id,
         Math.round(base.HP * (1 + LEVEL_CONFIG.HP_GROWTH * lv)),
         Number((base.Speed * (1 + LEVEL_CONFIG.SPEED_GROWTH * lv)).toFixed(3)),
         Math.round(base.Damage * (1 + LEVEL_CONFIG.DAMAGE_GROWTH * lv)),
         Math.round(base.Armor * (1 + LEVEL_CONFIG.ARMOR_GROWTH * lv)),
         base.AutoAttack,
-        regen
+        regen,
+        base.Range
     );
 }

@@ -10,17 +10,19 @@ import { MobileControls } from './overlay/mobileControls';
 import { TankLabelLayer } from './overlay/tankLabels';
 import { PopupOverlay } from './overlay/popups';
 import { MinimapOverlay } from './overlay/minimap';
+import { initSafeArea } from './overlay/safeArea';
 import { settingsState, type AimTargetMode } from './state/settings';
 import { SoundManager } from './game/audio';
-import { LOADING_BG, SOUND_FIRE } from './game/resources';
+import { LOADING_BG, SOUND_EXPLOSION, SOUND_FIRE } from './game/resources';
 import { mountVueUi } from './ui';
 import { showGameOverPanel, type GameOverRow } from './state/gameOver';
 import {
-  AIPLAYER_SETTINGS,
   COIN_CONFIG,
   COMBAT_CONFIG,
+  DEFAULT_PLAYER_VEHICLE,
   LEVEL_CONFIG,
-  PLAYER_SETTINGS,
+  VEHICLE_BASE_SETTINGS,
+  VEHICLE_SETTINGS,
   getKillBountyCoins,
 } from './game/const';
 
@@ -161,6 +163,12 @@ soundManager.register('fire', {
   volume: 0.8,
   maxVoices: 6,
 });
+soundManager.register('explosion', {
+  url: SOUND_EXPLOSION,
+  track: 'sfx',
+  volume: 0.9,
+  maxVoices: 4,
+});
 addLoadingTask('正在加载音效资源…', 2, soundManager.preloadAll());
 // 浏览器自动播放策略：首次用户交互（按键 / 点击 / 触摸）时解锁并恢复 AudioContext
 window.addEventListener('keydown', () => soundManager.unlock());
@@ -285,7 +293,11 @@ const terrain = new Terrain(scene);
 
 // ---------- 坦克：玩家出生在屏幕左下角，5 辆敌坦克出生在右上角 ----------
 // 屏幕左下角对应世界 (+X, -Z)，屏幕右上角对应世界 (-X, +Z)
-const playerTank = new Tank(PLAYER_SETTINGS, 'player');
+// 玩家默认载具：DEFAULT_PLAYER_VEHICLE = 'candy'（糖果坦克，对应 FBX 模型）
+const playerTank = new Tank(
+  VEHICLE_SETTINGS[DEFAULT_PLAYER_VEHICLE],
+  'player',
+);
 {
   const x = ARENA_HALF_WIDTH - 4.5;
   const z = -(ARENA_HALF_DEPTH - 4.5);
@@ -344,7 +356,7 @@ for (let i = 0; i < ENEMY_COUNT; i += 1) {
   const [offsetX, offsetZ] = ENEMY_CORNER_OFFSETS[i];
   const x = -ARENA_HALF_WIDTH + offsetX;
   const z = ARENA_HALF_DEPTH - offsetZ;
-  const enemyTank = new Tank(AIPLAYER_SETTINGS, 'ai');
+  const enemyTank = new Tank(VEHICLE_BASE_SETTINGS, 'ai');
   enemyTank.setSpawnPoint(x, z, Math.atan2(-x, -z));
   scene.add(enemyTank.group);
   allTanks.push(enemyTank);
@@ -672,6 +684,22 @@ const shellMat = new THREE.MeshStandardMaterial({
 // 纯视觉特效（火焰/烟雾粒子、冲击波、炮口火光、击毁爆炸等）由 game/effects.ts 管理
 const effects = new CombatEffects(scene);
 
+const soundViewPoint = new THREE.Vector3();
+
+/**
+ * 声音是否在视距范围内：把世界坐标投影到相机屏幕，只有落在镜头可见范围（屏幕内）才播放。
+ * 桌面固定全景镜头下几乎全图可见；手机跟随镜头只播放屏幕视距内的开火 / 爆炸音效。
+ */
+function isWithinViewDistance(position: THREE.Vector3): boolean {
+  soundViewPoint.copy(position).project(camera);
+  return (
+    soundViewPoint.z > -1 &&
+    soundViewPoint.z < 1 &&
+    Math.abs(soundViewPoint.x) <= 1 &&
+    Math.abs(soundViewPoint.y) <= 1
+  );
+}
+
 function fireShell(owner: Tank = playerTank): void {
   const shot = owner.fire();
   const mesh = new THREE.Mesh(shellGeo, shellMat);
@@ -686,7 +714,8 @@ function fireShell(owner: Tank = playerTank): void {
     horizontal.set(0, 0, 1);
   }
   horizontal.normalize().multiplyScalar(COMBAT_CONFIG.SHELL_SPEED);
-  const maxRange = COMBAT_CONFIG.SHELL_RANGE;
+  // 炮弹最大射程取发射者坦克自身的攻击距离（每个载具不同）
+  const maxRange = owner.attackRange;
   const flightTime = maxRange / COMBAT_CONFIG.SHELL_SPEED;
   const gravity = COMBAT_CONFIG.SHELL_GRAVITY;
   const startY = Math.max(0.6, shot.origin.y);
@@ -707,8 +736,10 @@ function fireShell(owner: Tank = playerTank): void {
   });
 
   effects.spawnMuzzleFlash(shot.origin, shot.direction);
-  // 开火音效：玩家与 AI 共用同一音效（AI 音量略低），同一音效可多声部叠加
-  soundManager.play('fire', { volume: owner === playerTank ? 1 : 0.55 });
+  // 开火音效：仅在视距范围内（镜头可见）播放；玩家与 AI 共用同一音效（AI 音量略低），可多声部叠加
+  if (isWithinViewDistance(shot.origin)) {
+    soundManager.play('fire', { volume: owner === playerTank ? 1 : 0.55 });
+  }
 }
 
 // 点到地形障碍 AABB 的水平距离
@@ -1251,6 +1282,10 @@ function renderTankDetail(): void {
         <span class="stat-label">护甲</span>
         <span class="stat-value">${tank.armor}</span>
       </div>
+      <div class="stat-cell range">
+        <span class="stat-label">攻击距离</span>
+        <span class="stat-value">${tank.attackRange}</span>
+      </div>
       <div class="stat-cell speed">
         <span class="stat-label">移动速度</span>
         <span class="stat-value">${tank.speed.toFixed(2)}×<small>${(MOVE_SPEED * tank.speed).toFixed(1)}</small></span>
@@ -1367,6 +1402,9 @@ function syncDeviceMode(collapseIfMobile = false): void {
 }
 
 syncDeviceMode(true);
+
+// WXEngine 环境：读取屏幕安全区域（safeArea）并对齐手机虚拟摇杆；null / 0 时不处理
+initSafeArea();
 
 // ---------- PC 端控制台测试命令 ----------
 // 在浏览器开发者工具控制台输入 maxAiLevel()，即可把 5 辆 AI 全部升到 Lv.10，
@@ -1670,10 +1708,16 @@ function destroyTank(target: Tank, killer: Tank): void {
   target.respawnTimer = target.eliminated ? 0 : COMBAT_CONFIG.RESPAWN_TIME;
   target.group.visible = false;
 
-  // 击毁爆炸：火焰粒子 + 黑烟 + 地面冲击波
-  effects.spawnTankExplosion(
-    new THREE.Vector3(target.group.position.x, 0, target.group.position.z),
+  // 击毁爆炸：火焰粒子 + 黑烟 + 地面冲击波，以及仅在视距范围内播放的爆炸音效
+  const explosionPos = new THREE.Vector3(
+    target.group.position.x,
+    0,
+    target.group.position.z,
   );
+  effects.spawnTankExplosion(explosionPos);
+  if (isWithinViewDistance(explosionPos)) {
+    soundManager.play('explosion', { volume: target === playerTank ? 1 : 0.85 });
+  }
 
   const label = tankLabels.find((item) => item.tank === target);
   if (label) {
@@ -1838,10 +1882,12 @@ function findMobileAimTarget(): Tank | null {
   }
   const px = playerTank.group.position.x;
   const pz = playerTank.group.position.z;
+  // 自动瞄准最大距离取玩家当前坦克的攻击距离（与炮弹射程一致）
+  const aimRange = playerTank.attackRange;
   const distanceOf = (tank: Tank): number =>
     Math.hypot(tank.group.position.x - px, tank.group.position.z - pz);
   const isTargetable = (tank: Tank): boolean =>
-    tank.isAlive && distanceOf(tank) <= COMBAT_CONFIG.MOBILE_AIM_RANGE;
+    tank.isAlive && distanceOf(tank) <= aimRange;
 
   // 自动模式：残血目标（低于 10% 生命）不改变目标，优先补刀直到击毁或离开射程
   if (mode === 'auto') {
@@ -1861,7 +1907,7 @@ function findMobileAimTarget(): Tank | null {
       continue;
     }
     const dist = distanceOf(tank);
-    if (dist > COMBAT_CONFIG.MOBILE_AIM_RANGE) {
+    if (dist > aimRange) {
       continue;
     }
     const visible = terrain.hasLineOfSight(
@@ -2102,7 +2148,7 @@ function updateEnemy(enemy: Enemy, dt: number): void {
       attackAimX = attacker.group.position.x;
       attackAimZ = attacker.group.position.z;
       const canFire =
-        adist <= COMBAT_CONFIG.AI_ATTACK_RANGE &&
+        adist <= enemyTank.attackRange &&
         terrain.hasLineOfSight(
           pos.x,
           pos.z,

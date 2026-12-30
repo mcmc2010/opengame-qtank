@@ -11,16 +11,21 @@
 
 ## 2. 坦克基础属性（Lv.1）
 
-定义位置：`src/game/const.ts` 的 `PLAYER_SETTINGS`、`AIPLAYER_SETTINGS`。
+定义位置：`src/game/const.ts` 的 `VEHICLE_CLASSIC_SETTINGS`、`VEHICLE_CANDY_SETTINGS`、`VEHICLE_BASE_SETTINGS`、`VEHICLE_SETTINGS`、`DEFAULT_PLAYER_VEHICLE`。载具（坦克）类型用 `VehicleId` 标识：`classic`（经典坦克）、`candy`（糖果坦克）、`none`（占位 / AI 基础坦克）。
 
-| 属性 | 玩家初始坦克 | AI 坦克 | 说明 |
-| --- | --- | --- | --- |
-| HP | 1000 | 1000 | 生命上限 |
-| Speed | 1.0 | 1.0 | 速度倍率（基础移速 7.5） |
-| Damage | 100 | 100 | 单发炮弹基础伤害 |
-| Armor | 20 | 20 | 每次受击减免的伤害 |
-| AutoAttack | false | true | 玩家始终手动攻击；AI 开启自动攻击（当前为最低级智力，见第 8 节） |
-| Regen | 10 | 0 | 每秒自动回血；**只有拥有该属性的坦克才有回血 buff**（见第 7 节） |
+| 属性 | 经典坦克 `classic` | 糖果坦克 `candy`（玩家默认） | 占位 / AI `none` | 说明 |
+| --- | --- | --- | --- | --- |
+| HP | 1000 | 900 | 1000 | 生命上限 |
+| Speed | 1.0 | 1.5 | 1.0 | 速度倍率（基础移速 7.5） |
+| Damage | 100 | 110 | 100 | 单发炮弹基础伤害 |
+| Armor | 20 | 15 | 20 | 每次受击减免的伤害 |
+| AutoAttack | false | false | true | 玩家始终手动攻击；AI 开启自动攻击（当前为最低级智力，见第 8 节） |
+| Regen | 10 | 10 | 0 | 每秒自动回血；**只有拥有该属性的坦克才有回血 buff**（见第 7 节） |
+| Range（攻击距离 / 射程） | 24 | 28 | 24 | 每个载具不同，**不随等级成长**；决定该坦克炮弹最大飞行距离、手机自动瞄准最大距离、AI 还手最大开火距离（世界坐标水平距离）。当前最高为糖果坦克 28；更远的射程（如 32+）预留给后续狙击型坦克 |
+
+- 玩家当前默认载具为 **`candy`（糖果坦克）**（`DEFAULT_PLAYER_VEHICLE = 'candy'`，对应 FBX 模型，`main.ts` 通过 `VEHICLE_SETTINGS[DEFAULT_PLAYER_VEHICLE]` 创建玩家坦克）；`classic` 为预留的可选载具；AI 坦克统一使用 `VEHICLE_BASE_SETTINGS`（`none`）。
+- 兼容别名：`PLAYER_SETTINGS = VEHICLE_SETTINGS[DEFAULT_PLAYER_VEHICLE]`、`AIPLAYER_SETTINGS = VEHICLE_BASE_SETTINGS`。
+- `CHARACTER_SETTING.Id` 保存载具类型标识，升级（`getLevelSettings`）与 `clone()` 都会保留。
 
 ## 3. 等级与成长
 
@@ -41,7 +46,7 @@
 - 升级时，生命上限增加的部分会补进当前生命：`当前HP = min(新上限, 旧HP + (新上限 - 旧上限))`。
 - 满级（Lv.10）后不再获得经验，多余经验清零。
 
-各等级数值一览（AI 与玩家 HP / Speed / Damage / Armor 相同，差别仅在 Regen 与 AutoAttack）：
+各等级数值一览（以基础属性 HP 1000 / Speed 1.0 / Damage 100 / Armor 20 为例，即 `classic` 与 `none`；默认玩家载具 `candy` 的基础属性不同（HP 900 / Speed 1.5 / Damage 110 / Armor 15），按同一公式逐级计算；Regen 列按基础 10 计算）：
 
 | 等级 | 升下一级所需经验 | HP | Speed | Damage | Armor | 玩家 Regen/s |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -75,17 +80,18 @@
 - **致命一击**：若伤害超过目标剩余生命，按目标剩余生命结算实际扣血（取整显示）。
 - 自动回血会让当前 HP 带小数；界面血量统一向上取整显示（`Math.ceil`），伤害飘字与击杀飘字统一四舍五入显示。
 - **炮弹**：
-  - 水平飞行速度 `SHELL_SPEED = 42`，最大射程 `SHELL_RANGE = 28`（水平距离），重力 `SHELL_GRAVITY = 22`。
-  - 炮弹做抛物线飞行，到达最大射程后落地扬尘并消失，**不造成伤害**，无法全地图攻击。
+  - 水平飞行速度 `SHELL_SPEED = 42`，重力 `SHELL_GRAVITY = 22`；**最大射程取发射者坦克自身的攻击距离 `Range`**（`classic 24` / `candy 28` / `none(AI) 24`，水平距离），不再使用全局固定射程。后续新增狙击型坦克时，只需在 `VehicleId` 与 `VEHICLE_SETTINGS` 中增加新载具并配置更大的 `Range`（如 32+），炮弹 / 自动瞄准 / AI 射程会自动生效。
+  - 炮弹做抛物线飞行，到达发射者最大射程后落地扬尘并消失，**不造成伤害**，无法全地图攻击。
   - 石墙会挡住炮弹；木箱每中 1 发掉 1 点耐久（共 3 发打碎）；草丛不挡炮弹。
   - 命中敌方坦克、石墙、木箱或围墙时爆炸并消失。
-- 手机自动瞄准最大距离 `MOBILE_AIM_RANGE = 28`（与炮弹射程一致）。
+- 手机自动瞄准最大距离 = 玩家当前坦克的攻击距离 `Range`（默认糖果坦克 `candy` 为 28，与炮弹射程一致）。
+- **音效播放范围（视距）**：开火音效（`fire_00.wav`）与击毁爆炸音效（`explosion_00.wav`）只在视距范围内播放——把声音源世界坐标投影到相机屏幕，落在可见范围（屏幕内）才调用 `SoundManager.play()`，不在视距范围内（屏幕外）不播放。桌面全景镜头几乎全图可闻；手机跟随镜头只播放当前屏幕视距内的开火 / 爆炸音效。
 
 ### 5.1 炮塔瞄准与自动回正
 
 - **战斗状态**（有瞄准目标或手动转动炮塔输入）：
   - 桌面玩家：鼠标在地图画布上时炮塔跟随鼠标地面点；按住 `Q` / `E` 手动转动炮塔。
-  - 手机玩家：自动锁定射程内（≤ `MOBILE_AIM_RANGE = 28`）的敌方坦克，炮塔平滑转向目标；目标选择由“设置 → 自动瞄准”决定（见下方）。
+  - 手机玩家：自动锁定射程内（≤ 玩家坦克攻击距离 `Range`，默认 `candy` 为 28）的敌方坦克，炮塔平滑转向目标；目标选择由“设置 → 自动瞄准”决定（见下方）。
   - AI：还手期间炮塔转向攻击者（见第 8 节）。
 - **自动瞄准目标选择（设置弹窗，Vue 组件 `SettingsPanel.vue`，选项顺序：自动 / 距离最近 / 血量最少）**：
   - `自动`（默认，排在第一位）：**残血不换目标，否则打最近的**——当前锁定的目标存活、仍在射程内、且 `HP / 最大HP < AUTO_AIM_EXECUTE_HP_RATIO`（10%）时保持锁定不切换，直到将其击毁或它离开射程；若锁定目标血量不低于 10%（或没有有效锁定），则改为锁定距离最近的敌人（规则同“距离最近”）。
@@ -208,7 +214,7 @@
 - **还手触发**：AI 被敌方炮弹击中且未被击毁时，记住攻击者并进入还手状态，持续 `AI_RETALIATE_TIME = 6` 秒；期间每次再次被击中都会刷新持续时间。
 - 还手状态下：
   - 攻击者存活且未隐蔽时，炮塔朝攻击者转向（炮塔与炮管会真实旋转，车体无需掉头）；
-  - 只有同时满足：距离 ≤ `AI_ATTACK_RANGE = 24`、与攻击者之间有视线（石墙/木箱/草丛会阻挡）、炮塔（炮管）已对准玩家（炮塔朝向与目标方向的角度误差 < `AI_FIRE_AIM_TOLERANCE = 0.12` 弧度，约 7°）、开火冷却 `AI_FIRE_COOLDOWN = 0.9` 秒结束时，才会开火；
+  - 只有同时满足：距离 ≤ AI 坦克自身攻击距离 `Range`（`none` 基础坦克为 24）、与攻击者之间有视线（石墙/木箱/草丛会阻挡）、炮塔（炮管）已对准玩家（炮塔朝向与目标方向的角度误差 < `AI_FIRE_AIM_TOLERANCE = 0.12` 弧度，约 7°）、开火冷却 `AI_FIRE_COOLDOWN = 0.9` 秒结束时，才会开火；
   - 炮塔尚未对准前**不会开火**，避免炮管还朝别处时炮弹从侧面或车体后方（“屁股”）射出；
   - 超出射程或被挡住时只转向瞄准，不开火。
 - 非还手状态（不在战斗状态）时，炮塔平滑回正到车体正前方（见第 5.1 节）。
@@ -248,7 +254,7 @@
 | --- | --- |
 | `src/main.ts` | 入口与对局编排：主循环、相机、AI 调度、金币拾取、升级、击毁结算（`destroyTank` / `grantKillRewards`）、回血 buff（`updateTankRegen`）、炮弹与游戏结束逻辑；旧版 DOM HUD/面板暂留此处 |
 | `src/game/` | 纯 TS 游戏内核：`const.ts`、`arena.ts`、`tank.ts`、`terrain.ts`、`stats.ts`、`audio.ts`、`resources.ts`、`device.ts`、`effects.ts`（战斗视觉特效 `CombatEffects`） |
-| `src/game/const.ts` | `PLAYER_SETTINGS` / `AIPLAYER_SETTINGS` 基础属性；`COIN_CONFIG` 金币与队伍奖励；`LEVEL_CONFIG` 等级、经验与成长；`COMBAT_CONFIG` 复活、击毁奖励、自身回血、自身赏金、AI 攻击、炮弹与失败结算延迟参数 |
+| `src/game/const.ts` | 载具配置：`VEHICLE_CLASSIC_SETTINGS`（射程 24） / `VEHICLE_CANDY_SETTINGS`（玩家默认，射程 28） / `VEHICLE_BASE_SETTINGS`（AI，射程 24）、`VEHICLE_SETTINGS` 配置表、`DEFAULT_PLAYER_VEHICLE`（默认 `candy`）及兼容别名 `PLAYER_SETTINGS` / `AIPLAYER_SETTINGS`；`COIN_CONFIG` 金币与队伍奖励；`LEVEL_CONFIG` 等级、经验与成长；`COMBAT_CONFIG` 复活、击毁奖励、自身回血、自身赏金、AI 开火间隔、炮弹速度/重力与失败结算延迟参数 |
 | `src/game/tank.ts` | 坦克属性、伤害与护甲计算（`takeHit`）、升级（`gainExp`）、回血（`heal`）、复活与自身赏金字段（`bounty`）、炮塔旋转/回正 |
 | `src/game/stats.ts` | 对局统计管理类 `MatchStats`：记录每辆坦克的击杀、死亡、伤害、抗伤 |
 | `src/overlay/` | 高频原生 DOM/Canvas 层（不经过 Vue 响应式）：`tankLabels.ts`（头顶标签）、`popups.ts`（奖励/伤害/回血飘字）、`minimap.ts`（小地图 Canvas 弹窗）、`mobileControls.ts`（手机摇杆与攻击按钮） |

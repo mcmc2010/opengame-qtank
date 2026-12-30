@@ -18,13 +18,14 @@ html.is-mobile .hud .game-timer {
 html.is-mobile .mobile-controls {
   display: block;
 }
-/* 大范围摇杆触控区：左下方区域任意位置按下都能操作摇杆，拖动时由 pointer capture 持续接管 */
+/* 大范围摇杆触控区：左下方区域任意位置按下都能操作摇杆，拖动时由 pointer capture 持续接管
+   安全区域：WXEngine 环境下由 overlay/safeArea.ts 写入 --safe-left / --safe-bottom（未设置时默认 0px） */
 .joystick-zone {
   position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 48%;
-  height: 78%;
+  left: var(--safe-left, 0px);
+  bottom: var(--safe-bottom, 0px);
+  width: calc(48% - var(--safe-left, 0px));
+  height: calc(78% - var(--safe-bottom, 0px));
   pointer-events: auto;
   touch-action: none;
   -webkit-user-select: none;
@@ -32,8 +33,8 @@ html.is-mobile .mobile-controls {
 }
 .joystick {
   position: absolute;
-  left: 24px;
-  bottom: 20px;
+  left: calc(24px + var(--safe-left, 0px));
+  bottom: calc(20px + var(--safe-bottom, 0px));
   width: 128px;
   height: 128px;
   border-radius: 50%;
