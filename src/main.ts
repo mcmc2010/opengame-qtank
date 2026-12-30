@@ -1,11 +1,20 @@
 import * as THREE from 'three';
-import { MOVE_SPEED, Tank } from './tank';
-import { Terrain, type PathPoint, type TerrainBlock } from './terrain';
-import { ARENA_HALF_DEPTH, ARENA_HALF_WIDTH } from './arena';
-import { isMobileMode, isTouchDevice } from './device';
-import { MatchStats } from './stats';
-import { SoundManager } from './audio';
-import { LOADING_BG, SOUND_FIRE } from './resources';
+import { watch } from 'vue';
+import { MOVE_SPEED, Tank } from './game/tank';
+import { Terrain, type PathPoint, type TerrainBlock } from './game/terrain';
+import { ARENA_HALF_DEPTH, ARENA_HALF_WIDTH } from './game/arena';
+import { isMobileMode, isTouchDevice } from './game/device';
+import { MatchStats } from './game/stats';
+import { CombatEffects } from './game/effects';
+import { MobileControls } from './overlay/mobileControls';
+import { TankLabelLayer } from './overlay/tankLabels';
+import { PopupOverlay } from './overlay/popups';
+import { MinimapOverlay } from './overlay/minimap';
+import { settingsState, type AimTargetMode } from './state/settings';
+import { SoundManager } from './game/audio';
+import { LOADING_BG, SOUND_FIRE } from './game/resources';
+import { mountVueUi } from './ui';
+import { showGameOverPanel, type GameOverRow } from './state/gameOver';
 import {
   AIPLAYER_SETTINGS,
   COIN_CONFIG,
@@ -13,7 +22,7 @@ import {
   LEVEL_CONFIG,
   PLAYER_SETTINGS,
   getKillBountyCoins,
-} from './const';
+} from './game/const';
 
 const container = document.getElementById('app');
 if (!container) {
@@ -138,6 +147,9 @@ window.setTimeout(() => {
     completeLoadingScreen();
   }
 }, 45000);
+
+// 挂载 Vue 界面层（src/ui/）：目前结算面板已迁移为 Vue 组件，其余界面后续按需逐步迁移
+mountVueUi();
 
 // ---------- 声音管理：多音轨（sfx 音效 / bgm 音乐 / ui 界面音）+ 多声部叠加 ----------
 // 自动化测试 / 调试可在 URL 后加 ?mute=1 静音（正常游戏不传该参数即可）
@@ -309,51 +321,15 @@ interface Enemy {
   lastZ: number;
 }
 
-interface TankLabel {
-  tank: Tank;
-  name: string;
-  isPlayer: boolean;
-  el: HTMLDivElement;
-  levelEl: HTMLSpanElement;
-  hpFillEl: HTMLDivElement;
-  /** 回血 buff 角标（没有回血 buff 的坦克为 null） */
-  regenEl: HTMLSpanElement | null;
-}
-
 const ENEMY_COUNT = 5;
 const enemies: Enemy[] = [];
 const allTanks: Tank[] = [playerTank];
 
-// 坦克头顶标签：名称 + 等级 + 带刻度血条
-const tankLabels: TankLabel[] = [];
-const labelLayer = document.getElementById('labels');
+// 坦克头顶标签（高频原生 DOM 层，overlay/tankLabels.ts）
+const tankLabelLayer = new TankLabelLayer(camera);
+const tankLabels = tankLabelLayer.labels;
 
-function addTankLabel(tank: Tank, name: string, isPlayer: boolean): void {
-  const el = document.createElement('div');
-  el.className = `tank-label ${isPlayer ? 'player' : 'enemy'}`;
-  el.innerHTML = `
-    <div class="tank-head">
-      <span class="tank-name">${name}</span>
-      <span class="tank-level">Lv.${tank.level}</span>
-    </div>
-    <div class="tick-bar">
-      <div class="tick-fill"></div>
-      <div class="tick-marks"></div>
-    </div>
-    ${tank.regen > 0 ? `<span class="regen-chip">+${tank.regen}/s</span>` : ''}`;
-  el.addEventListener('animationend', () => el.classList.remove('level-up'));
-  labelLayer?.appendChild(el);
-
-  const levelEl = el.querySelector<HTMLSpanElement>('.tank-level');
-  const hpFillEl = el.querySelector<HTMLDivElement>('.tick-fill');
-  if (!levelEl || !hpFillEl) {
-    throw new Error('坦克标签结构创建失败');
-  }
-  const regenEl = el.querySelector<HTMLSpanElement>('.regen-chip');
-  tankLabels.push({ tank, name, isPlayer, el, levelEl, hpFillEl, regenEl });
-}
-
-addTankLabel(playerTank, '玩家', true);
+tankLabelLayer.add(playerTank, '玩家', true);
 
 // 从右上角 (-X, +Z) 角落向内偏移的出生位置（x 层数 / z 层数）
 const ENEMY_CORNER_OFFSETS: Array<[number, number]> = [
@@ -398,7 +374,7 @@ for (let i = 0; i < ENEMY_COUNT; i += 1) {
     lastZ: z,
   };
   enemies.push(enemy);
-  addTankLabel(enemyTank, enemy.name, false);
+  tankLabelLayer.add(enemyTank, enemy.name, false);
 }
 
 // 对局统计：统一记录每辆坦克的击杀、死亡、伤害与抗伤（结算界面展示）
@@ -422,154 +398,17 @@ window.addEventListener('keyup', (event) => {
 });
 window.addEventListener('blur', () => {
   keys.clear();
-  resetMobileControls();
+  mobileControls.reset();
 });
 
 const pressed = (...codes: string[]): number => (codes.some((code) => keys.has(code)) ? 1 : 0);
 
-// ---------- 手机模式：大范围虚拟摇杆 + 攻击按钮 ----------
-const joystickZoneEl = document.getElementById('joystick-zone');
-const joystickEl = document.getElementById('joystick');
-const joystickKnobEl = document.getElementById('joystick-knob');
-const attackBtnEl = document.getElementById('attack-btn');
+// ---------- 手机高频操控层：大范围虚拟摇杆 + 攻击按钮（overlay/mobileControls.ts） ----------
+const mobileControls = new MobileControls();
 
-const JOYSTICK_KNOB_RADIUS = 25;
-let joystickPointerId: number | null = null;
-let joystickOriginX = 0;
-let joystickOriginY = 0;
-let joystickX = 0;
-let joystickY = 0;
-let mobileAttackHeld = false;
-
-/** 自动瞄准目标选择模式：距离最近 / 血量最少 */
-type AimTargetMode = 'nearest' | 'lowest-hp';
-let aimTargetMode: AimTargetMode = 'nearest';
-
-/** 手指按下：摇杆底座移动到触点位置（拖动时底座跟随起点，松手后回到左下角默认位置） */
-function beginJoystick(clientX: number, clientY: number): void {
-  if (!joystickEl) {
-    return;
-  }
-  const defaultCenterX = joystickEl.offsetLeft + joystickEl.offsetWidth / 2;
-  const defaultCenterY = joystickEl.offsetTop + joystickEl.offsetHeight / 2;
-  joystickOriginX = clientX;
-  joystickOriginY = clientY;
-  joystickEl.style.transform = `translate(${(clientX - defaultCenterX).toFixed(1)}px, ${(clientY - defaultCenterY).toFixed(1)}px)`;
-  joystickX = 0;
-  joystickY = 0;
-  if (joystickKnobEl) {
-    joystickKnobEl.style.transform = 'translate(0px, 0px)';
-  }
-}
-
-function updateJoystickFromPointer(clientX: number, clientY: number): void {
-  if (!joystickEl || !joystickKnobEl) {
-    return;
-  }
-  const maxRadius = Math.max(
-    24,
-    joystickEl.offsetWidth / 2 - JOYSTICK_KNOB_RADIUS,
-  );
-  let dx = clientX - joystickOriginX;
-  let dy = clientY - joystickOriginY;
-  const dist = Math.hypot(dx, dy);
-  if (dist > maxRadius) {
-    dx = (dx / dist) * maxRadius;
-    dy = (dy / dist) * maxRadius;
-  }
-  const nx = dx / maxRadius;
-  const ny = dy / maxRadius;
-  if (Math.hypot(nx, ny) < 0.12) {
-    joystickX = 0;
-    joystickY = 0;
-  } else {
-    joystickX = nx;
-    joystickY = ny;
-  }
-  joystickKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-}
-
-function resetJoystick(): void {
-  joystickPointerId = null;
-  joystickX = 0;
-  joystickY = 0;
-  joystickEl?.classList.remove('active');
-  if (joystickEl) {
-    // 清除拖动偏移，CSS 过渡会让底座平滑回到左下角默认位置
-    joystickEl.style.transform = '';
-  }
-  if (joystickKnobEl) {
-    // 旋钮回到默认中心
-    joystickKnobEl.style.transform = 'translate(0px, 0px)';
-  }
-}
-
-function resetMobileControls(): void {
-  resetJoystick();
-  mobileAttackHeld = false;
-  attackBtnEl?.classList.remove('pressed');
-}
-
-if (joystickZoneEl) {
-  joystickZoneEl.addEventListener('pointerdown', (event) => {
-    if (!document.documentElement.classList.contains('is-mobile')) {
-      return;
-    }
-    event.preventDefault();
-    joystickPointerId = event.pointerId;
-    joystickEl?.classList.add('active');
-    joystickZoneEl.setPointerCapture(event.pointerId);
-    beginJoystick(event.clientX, event.clientY);
-  });
-  joystickZoneEl.addEventListener('pointermove', (event) => {
-    if (joystickPointerId !== event.pointerId) {
-      return;
-    }
-    event.preventDefault();
-    updateJoystickFromPointer(event.clientX, event.clientY);
-  });
-  const endJoystick = (event: PointerEvent): void => {
-    if (joystickPointerId !== event.pointerId) {
-      return;
-    }
-    if (joystickZoneEl.hasPointerCapture(event.pointerId)) {
-      joystickZoneEl.releasePointerCapture(event.pointerId);
-    }
-    resetJoystick();
-  };
-  joystickZoneEl.addEventListener('pointerup', endJoystick);
-  joystickZoneEl.addEventListener('pointercancel', endJoystick);
-  joystickZoneEl.addEventListener('lostpointercapture', () => {
-    if (joystickPointerId !== null) {
-      resetJoystick();
-    }
-  });
-}
-
-if (attackBtnEl) {
-  attackBtnEl.addEventListener('pointerdown', (event) => {
-    if (!document.documentElement.classList.contains('is-mobile')) {
-      return;
-    }
-    event.preventDefault();
-    mobileAttackHeld = true;
-    attackBtnEl.classList.add('pressed');
-    attackBtnEl.setPointerCapture(event.pointerId);
-  });
-  const endAttack = (event: PointerEvent): void => {
-    if (attackBtnEl.hasPointerCapture(event.pointerId)) {
-      attackBtnEl.releasePointerCapture(event.pointerId);
-    }
-    mobileAttackHeld = false;
-    attackBtnEl.classList.remove('pressed');
-  };
-  attackBtnEl.addEventListener('pointerup', endAttack);
-  attackBtnEl.addEventListener('pointercancel', endAttack);
-  attackBtnEl.addEventListener('lostpointercapture', () => {
-    mobileAttackHeld = false;
-    attackBtnEl.classList.remove('pressed');
-  });
-}
+/** 自动瞄准“自动”模式当前锁定的目标（残血目标不切换，直到击毁或离开射程） */
+let autoAimLockedTarget: Tank | null = null;
+let lastAimTargetMode: AimTargetMode = settingsState.aimTargetMode;
 
 // ---------- 固定俯视相机：滚轮缩放（以光标为锚点）+ 拖动平移 ----------
 const cameraTarget = new THREE.Vector3(0, 0, 0);
@@ -801,7 +640,7 @@ canvas.addEventListener('pointerleave', () => {
   }
 });
 
-// ---------- 炮弹与爆炸特效 ----------
+// ---------- 炮弹与视觉特效系统 ----------
 interface Shell {
   mesh: THREE.Mesh;
   /** 水平速度（y 分量恒为 0） */
@@ -820,13 +659,7 @@ interface Shell {
 
 const TANK_HIT_RADIUS = 1.9;
 
-interface Burst {
-  mesh: THREE.Mesh;
-  age: number;
-}
-
 const shells: Shell[] = [];
-const bursts: Burst[] = [];
 
 const shellGeo = new THREE.SphereGeometry(0.17, 12, 12);
 const shellMat = new THREE.MeshStandardMaterial({
@@ -835,473 +668,9 @@ const shellMat = new THREE.MeshStandardMaterial({
   emissiveIntensity: 3,
   roughness: 0.4,
 });
-const burstGeo = new THREE.SphereGeometry(0.5, 16, 12);
-const BURST_DURATION = 0.35;
 
-// ---------- 粒子对象池（InstancedMesh）：击毁火焰 / 烟雾 / 落点尘土 ----------
-interface Particle {
-  active: boolean;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  age: number;
-  life: number;
-  size: number;
-  gravity: number;
-  drag: number;
-  r: number;
-  g: number;
-  b: number;
-}
-
-interface ParticleSpawn {
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  size: number;
-  gravity: number;
-  drag: number;
-  r: number;
-  g: number;
-  b: number;
-}
-
-class ParticlePool {
-  readonly mesh: THREE.InstancedMesh;
-  private readonly items: Particle[] = [];
-  private cursor = 0;
-  private readonly dummy = new THREE.Object3D();
-  private readonly tmpColor = new THREE.Color();
-
-  constructor(
-    geometry: THREE.BufferGeometry,
-    material: THREE.Material,
-    capacity: number,
-    private readonly mode: 'fire' | 'puff',
-  ) {
-    this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 5;
-    for (let i = 0; i < capacity; i += 1) {
-      this.items.push({
-        active: false,
-        x: 0,
-        y: 0,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        age: 0,
-        life: 0,
-        size: 0,
-        gravity: 0,
-        drag: 0,
-        r: 0,
-        g: 0,
-        b: 0,
-      });
-      this.mesh.setColorAt(i, this.tmpColor.setRGB(0, 0, 0));
-      this.dummy.position.set(0, -100, 0);
-      this.dummy.scale.setScalar(0);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) {
-      this.mesh.instanceColor.needsUpdate = true;
-    }
-    scene.add(this.mesh);
-  }
-
-  spawn(opts: ParticleSpawn): void {
-    const count = this.items.length;
-    let target: Particle | null = null;
-    for (let n = 0; n < count; n += 1) {
-      const index = (this.cursor + n) % count;
-      if (!this.items[index].active) {
-        target = this.items[index];
-        this.cursor = (index + 1) % count;
-        break;
-      }
-    }
-    // 池满时覆盖光标处最旧的粒子
-    if (!target) {
-      target = this.items[this.cursor];
-      this.cursor = (this.cursor + 1) % count;
-    }
-    target.active = true;
-    target.x = opts.x;
-    target.y = opts.y;
-    target.z = opts.z;
-    target.vx = opts.vx;
-    target.vy = opts.vy;
-    target.vz = opts.vz;
-    target.age = 0;
-    target.life = opts.life;
-    target.size = opts.size;
-    target.gravity = opts.gravity;
-    target.drag = opts.drag;
-    target.r = opts.r;
-    target.g = opts.g;
-    target.b = opts.b;
-  }
-
-  update(dt: number): void {
-    const dummy = this.dummy;
-    for (let i = 0; i < this.items.length; i += 1) {
-      const p = this.items[i];
-      if (!p.active) {
-        continue;
-      }
-      p.age += dt;
-      if (p.age >= p.life) {
-        p.active = false;
-        dummy.position.set(0, -100, 0);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(0);
-        dummy.updateMatrix();
-        this.mesh.setMatrixAt(i, dummy.matrix);
-        this.mesh.setColorAt(i, this.tmpColor.setRGB(0, 0, 0));
-        continue;
-      }
-      const t = p.age / p.life;
-      // 空气阻力 + 重力
-      const damping = Math.exp(-p.drag * dt);
-      p.vx *= damping;
-      p.vz *= damping;
-      p.vy = p.vy * damping - p.gravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      if (p.y < 0.05) {
-        p.y = 0.05;
-        p.vy = Math.abs(p.vy) * 0.25;
-        p.vx *= 0.6;
-        p.vz *= 0.6;
-      }
-
-      let scale: number;
-      let r = p.r;
-      let g = p.g;
-      let b = p.b;
-      if (this.mode === 'fire') {
-        // 火焰：保持高饱和橙黄色，逐渐冷却变红并收缩消失（普通混合避免叠加过曝成白色）
-        const cool = t;
-        scale = p.size * Math.pow(1 - t, 0.6);
-        r *= 1 - 0.1 * cool;
-        g *= 1 - 0.55 * cool;
-        b *= 1 - 0.9 * cool;
-      } else {
-        // 烟团/尘土：先膨胀，末段收缩消失
-        const grow = Math.min(1, t / 0.35);
-        const shrink = t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
-        scale = p.size * (0.5 + 0.9 * grow) * shrink;
-        const shade = 0.85 + 0.15 * (1 - t);
-        r *= shade;
-        g *= shade;
-        b *= shade;
-      }
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(p.age * 1.7 + i, p.age * 1.1, i * 0.7);
-      dummy.scale.setScalar(Math.max(0.0001, scale));
-      dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, dummy.matrix);
-      this.tmpColor.setRGB(r, g, b);
-      this.mesh.setColorAt(i, this.tmpColor);
-    }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) {
-      this.mesh.instanceColor.needsUpdate = true;
-    }
-  }
-}
-
-const fireParticles = new ParticlePool(
-  new THREE.IcosahedronGeometry(0.5, 0),
-  new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.96,
-    depthWrite: false,
-    toneMapped: false,
-  }),
-  360,
-  'fire',
-);
-const smokeParticles = new ParticlePool(
-  new THREE.IcosahedronGeometry(0.5, 1),
-  new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.62,
-    depthWrite: false,
-    toneMapped: false,
-  }),
-  200,
-  'puff',
-);
-// 火焰画在烟雾之上，避免烟团把火球盖住
-smokeParticles.mesh.renderOrder = 4;
-fireParticles.mesh.renderOrder = 6;
-
-// 火焰配色（十六进制按 sRGB 解释并自动转线性空间）：亮黄 → 琥珀 → 橙 → 橙红 → 红
-const FIRE_PALETTE: Array<[number, number, number]> = [
-  0xfff3b0, 0xffc04d, 0xff8a1f, 0xff5a14, 0xe0300c,
-].map((hex) => {
-  const color = new THREE.Color(hex);
-  return [color.r, color.g, color.b] as [number, number, number];
-});
-
-/** 向四周喷射火焰/火星粒子 */
-function spawnFireBurst(
-  x: number,
-  y: number,
-  z: number,
-  count: number,
-  speedMin: number,
-  speedMax: number,
-  sizeMin: number,
-  sizeMax: number,
-  lifeMin: number,
-  lifeMax: number,
-  upBias: number,
-): void {
-  for (let i = 0; i < count; i += 1) {
-    const theta = Math.random() * Math.PI * 2;
-    const vertical = Math.random() * 2 - 1;
-    const ring = Math.sqrt(Math.max(0, 1 - vertical * vertical));
-    const speed = THREE.MathUtils.lerp(speedMin, speedMax, Math.random());
-    const color = FIRE_PALETTE[Math.floor(Math.random() * FIRE_PALETTE.length)];
-    fireParticles.spawn({
-      x,
-      y,
-      z,
-      vx: Math.cos(theta) * ring * speed,
-      vy: (Math.abs(vertical) * 0.7 + upBias) * speed,
-      vz: Math.sin(theta) * ring * speed,
-      life: THREE.MathUtils.lerp(lifeMin, lifeMax, Math.random()),
-      size: THREE.MathUtils.lerp(sizeMin, sizeMax, Math.random()),
-      gravity: 16,
-      drag: 1.6,
-      r: color[0],
-      g: color[1],
-      b: color[2],
-    });
-  }
-}
-
-/** 喷出烟团或尘土（mode='puff' 粒子池） */
-function spawnSmokePuffs(
-  x: number,
-  y: number,
-  z: number,
-  count: number,
-  color: [number, number, number],
-  speedMin: number,
-  speedMax: number,
-  sizeMin: number,
-  sizeMax: number,
-  lifeMin: number,
-  lifeMax: number,
-  rise: number,
-  spread: number,
-): void {
-  for (let i = 0; i < count; i += 1) {
-    const theta = Math.random() * Math.PI * 2;
-    const speed = THREE.MathUtils.lerp(speedMin, speedMax, Math.random());
-    const variation = 0.85 + Math.random() * 0.25;
-    smokeParticles.spawn({
-      x: x + (Math.random() - 0.5) * spread,
-      y: y + (Math.random() - 0.5) * spread * 0.6,
-      z: z + (Math.random() - 0.5) * spread,
-      vx: Math.cos(theta) * speed,
-      vy: rise * (0.6 + Math.random() * 0.8),
-      vz: Math.sin(theta) * speed,
-      life: THREE.MathUtils.lerp(lifeMin, lifeMax, Math.random()),
-      size: THREE.MathUtils.lerp(sizeMin, sizeMax, Math.random()),
-      gravity: -0.6,
-      drag: 1.2,
-      r: color[0] * variation,
-      g: color[1] * variation,
-      b: color[2] * variation,
-    });
-  }
-}
-
-// ---------- 地面冲击波圆环 ----------
-interface Shockwave {
-  mesh: THREE.Mesh;
-  age: number;
-  duration: number;
-  maxScale: number;
-  baseOpacity: number;
-}
-
-const shockwaves: Shockwave[] = [];
-const shockwaveGeo = new THREE.RingGeometry(0.86, 1, 48);
-
-function spawnShockwave(
-  x: number,
-  z: number,
-  maxScale: number,
-  duration: number,
-  color = 0xffc266,
-  baseOpacity = 0.9,
-): void {
-  const material = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: baseOpacity,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  const mesh = new THREE.Mesh(shockwaveGeo, material);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(x, 0.09, z);
-  mesh.scale.setScalar(0.5);
-  scene.add(mesh);
-  shockwaves.push({ mesh, age: 0, duration, maxScale, baseOpacity });
-}
-
-function updateShockwaves(dt: number): void {
-  for (let i = shockwaves.length - 1; i >= 0; i -= 1) {
-    const wave = shockwaves[i];
-    wave.age += dt;
-    const t = wave.age / wave.duration;
-    if (t >= 1) {
-      scene.remove(wave.mesh);
-      (wave.mesh.material as THREE.Material).dispose();
-      shockwaves.splice(i, 1);
-      continue;
-    }
-    const ease = 1 - Math.pow(1 - t, 2.2);
-    wave.mesh.scale.setScalar(0.5 + (wave.maxScale - 0.5) * ease);
-    (wave.mesh.material as THREE.MeshBasicMaterial).opacity =
-      wave.baseOpacity * Math.pow(1 - t, 1.6);
-  }
-}
-
-// ---------- 炮口火光 ----------
-interface MuzzleFlash {
-  group: THREE.Group;
-  material: THREE.MeshBasicMaterial;
-  light: THREE.PointLight;
-  age: number;
-  life: number;
-}
-
-const muzzleFlashes: MuzzleFlash[] = [];
-const MUZZLE_FLASH_DURATION = 0.09;
-const muzzleConeGeo = new THREE.ConeGeometry(0.3, 1.1, 8, 1, true);
-muzzleConeGeo.rotateX(Math.PI / 2);
-muzzleConeGeo.translate(0, 0, 0.55);
-const muzzleCoreGeo = new THREE.IcosahedronGeometry(0.24, 0);
-const muzzleLookTarget = new THREE.Vector3();
-
-function spawnMuzzleFlash(position: THREE.Vector3, direction: THREE.Vector3): void {
-  const material = new THREE.MeshBasicMaterial({
-    color: 0xffd27a,
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const group = new THREE.Group();
-  group.position.copy(position);
-  muzzleLookTarget.copy(position).add(direction);
-  group.lookAt(muzzleLookTarget);
-  const cone = new THREE.Mesh(muzzleConeGeo, material);
-  const core = new THREE.Mesh(muzzleCoreGeo, material);
-  core.position.z = 0.12;
-  core.scale.set(1.1, 1.1, 1.7);
-  group.add(cone, core);
-  const light = new THREE.PointLight(0xffb45c, 26, 7, 2);
-  light.position.copy(position);
-  scene.add(group, light);
-  muzzleFlashes.push({ group, material, light, age: 0, life: MUZZLE_FLASH_DURATION });
-}
-
-function updateMuzzleFlashes(dt: number): void {
-  for (let i = muzzleFlashes.length - 1; i >= 0; i -= 1) {
-    const flash = muzzleFlashes[i];
-    flash.age += dt;
-    const t = flash.age / flash.life;
-    if (t >= 1) {
-      scene.remove(flash.group, flash.light);
-      flash.material.dispose();
-      muzzleFlashes.splice(i, 1);
-      continue;
-    }
-    flash.group.scale.setScalar(0.75 + t * 0.9);
-    flash.material.opacity = 0.95 * (1 - t) * (1 - t);
-    flash.light.intensity = 26 * (1 - t);
-  }
-}
-
-/** 坦克击毁爆炸：火球 + 二次爆点 + 黑烟 + 火星 + 地面冲击波 */
-function spawnTankExplosion(position: THREE.Vector3): void {
-  const x = position.x;
-  const z = position.z;
-  spawnShockwave(x, z, 6.6, 0.44, 0xff9a3c, 0.8);
-  // 主火球
-  spawnFireBurst(x, 1.1, z, 28, 3, 10, 0.5, 1.1, 0.4, 0.85, 0.25);
-  // 二次爆点，让爆炸范围更饱满
-  for (let i = 0; i < 3; i += 1) {
-    const angle = Math.random() * Math.PI * 2;
-    const radius = 0.5 + Math.random() * 0.9;
-    spawnFireBurst(
-      x + Math.cos(angle) * radius,
-      0.8 + Math.random() * 0.7,
-      z + Math.sin(angle) * radius,
-      8,
-      2,
-      6,
-      0.32,
-      0.65,
-      0.3,
-      0.65,
-      0.2,
-    );
-  }
-  // 黑烟（比火焰升得更高、更慢消散）
-  spawnSmokePuffs(x, 1.3, z, 12, [0.025, 0.025, 0.032], 0.8, 2.4, 0.7, 1.4, 0.8, 1.4, 1.6, 1.2);
-  // 高速飞溅的亮色火星
-  spawnFireBurst(x, 1.4, z, 20, 8, 16, 0.1, 0.22, 0.25, 0.5, 0.5);
-}
-
-/** 炮弹射程耗尽落地：扬尘 + 小冲击波，不造成伤害 */
-function spawnLandingDust(position: THREE.Vector3): void {
-  const x = THREE.MathUtils.clamp(
-    position.x,
-    -ARENA_HALF_WIDTH + 0.2,
-    ARENA_HALF_WIDTH - 0.2,
-  );
-  const z = THREE.MathUtils.clamp(
-    position.z,
-    -ARENA_HALF_DEPTH + 0.2,
-    ARENA_HALF_DEPTH - 0.2,
-  );
-  spawnShockwave(x, z, 1.8, 0.3, 0xffcf9a, 0.5);
-  spawnSmokePuffs(x, 0.25, z, 10, [0.42, 0.32, 0.2], 1, 2.8, 0.35, 0.7, 0.35, 0.65, 0.6, 0.35);
-  spawnFireBurst(x, 0.25, z, 4, 1.5, 3.5, 0.12, 0.24, 0.18, 0.3, 0.3);
-}
-
-/** 炮弹命中坦克/障碍/围墙时的火星 */
-function spawnImpactSparks(position: THREE.Vector3, count: number): void {
-  spawnFireBurst(position.x, Math.max(0.4, position.y), position.z, count, 2.5, 7, 0.16, 0.34, 0.18, 0.38, 0.35);
-}
+// 纯视觉特效（火焰/烟雾粒子、冲击波、炮口火光、击毁爆炸等）由 game/effects.ts 管理
+const effects = new CombatEffects(scene);
 
 function fireShell(owner: Tank = playerTank): void {
   const shot = owner.fire();
@@ -1337,22 +706,9 @@ function fireShell(owner: Tank = playerTank): void {
     damage: owner.damage,
   });
 
-  spawnMuzzleFlash(shot.origin, shot.direction);
+  effects.spawnMuzzleFlash(shot.origin, shot.direction);
   // 开火音效：玩家与 AI 共用同一音效（AI 音量略低），同一音效可多声部叠加
   soundManager.play('fire', { volume: owner === playerTank ? 1 : 0.55 });
-}
-
-function spawnBurst(position: THREE.Vector3): void {
-  const material = new THREE.MeshBasicMaterial({
-    color: 0xffb347,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(burstGeo, material);
-  mesh.position.copy(position);
-  scene.add(mesh);
-  bursts.push({ mesh, age: 0 });
 }
 
 // 点到地形障碍 AABB 的水平距离
@@ -1445,19 +801,9 @@ const fpsEl = document.getElementById('fps-value');
 const frameTimeEl = document.getElementById('frame-time-value');
 const detailPanelEl = document.getElementById('tank-detail');
 const respawnToastEl = document.getElementById('respawn-toast');
-const gameOverEl = document.getElementById('game-over');
-const gameOverTitleEl = document.getElementById('game-over-title');
-const gameOverResultEl = document.getElementById('game-over-result');
-const gameOverReasonEl = document.getElementById('game-over-reason');
-const gameOverStatsEl = document.getElementById('game-over-stats');
-const gameOverRestartEl = document.getElementById('game-over-restart');
 const maxLevelWarningEl = document.getElementById('max-level-warning');
 const defeatBannerEl = document.getElementById('defeat-banner');
 const settingsToggleEl = document.getElementById('settings-toggle');
-const settingsPanelEl = document.getElementById('settings-panel');
-const settingsCloseEl = document.getElementById('settings-close');
-const aimOptionEls = document.querySelectorAll<HTMLButtonElement>('.settings-option');
-let settingsOpen = false;
 
 let gameOver = false;
 
@@ -1730,87 +1076,47 @@ function isTeamDefeated(team: 'player' | 'ai'): boolean {
   return hasMember;
 }
 
-/** 渲染结算面板的汇总与每辆坦克统计列表（击杀 / 死亡 / 伤害 / 抗伤） */
-function renderGameOverStats(): void {
-  if (!gameOverStatsEl) {
-    return;
+/**
+ * 组装结算数据快照并交给 Vue 界面层显示（面板与统计表由 src/ui/GameOverPanel.vue 渲染）。
+ * 胜负共用同一套面板与统计列表，仅通过 playerWon 切换标题配色（胜利金色 / 失败红色）。
+ */
+function revealGameOverPanel(playerWon: boolean, reason: string): void {
+  if (defeatBannerEl) {
+    defeatBannerEl.hidden = true;
   }
   const nameOf = (tank: Tank): string =>
     tankLabels.find((item) => item.tank === tank)?.name ??
     (tank === playerTank ? '玩家' : 'AI');
 
   // 排序：击杀多者在前 → 伤害高者在前 → 死亡少者在前 → 玩家优先 → 名称
-  const entries = matchStats.getEntries(allTanks).sort(
-    (a, b) =>
-      b.stats.kills - a.stats.kills ||
-      b.stats.damageDealt - a.stats.damageDealt ||
-      a.stats.deaths - b.stats.deaths ||
-      Number(b.tank === playerTank) - Number(a.tank === playerTank) ||
-      nameOf(a.tank).localeCompare(nameOf(b.tank)),
-  );
-
-  const rows = entries
-    .map(({ tank, stats }) => {
-      const isPlayer = tank === playerTank;
-      return `
-        <tr class="game-over-row${isPlayer ? ' is-player' : ''}" data-tank="${nameOf(tank)}">
-          <td class="col-name">
-            <i class="stat-team-dot ${isPlayer ? 'player' : 'ai'}"></i>
-            <span class="stat-name">${nameOf(tank)}</span>
-            <span class="stat-level">Lv.${tank.level}</span>
-          </td>
-          <td class="num-kills">${stats.kills}</td>
-          <td class="num-deaths">${stats.deaths}</td>
-          <td class="num-dealt">${stats.damageDealt}</td>
-          <td class="num-taken">${stats.damageTaken}</td>
-        </tr>`;
-    })
-    .join('');
+  const rows: GameOverRow[] = matchStats
+    .getEntries(allTanks)
+    .sort(
+      (a, b) =>
+        b.stats.kills - a.stats.kills ||
+        b.stats.damageDealt - a.stats.damageDealt ||
+        a.stats.deaths - b.stats.deaths ||
+        Number(b.tank === playerTank) - Number(a.tank === playerTank) ||
+        nameOf(a.tank).localeCompare(nameOf(b.tank)),
+    )
+    .map(({ tank, stats }) => ({
+      name: nameOf(tank),
+      isPlayer: tank === playerTank,
+      level: tank.level,
+      kills: stats.kills,
+      deaths: stats.deaths,
+      damageDealt: stats.damageDealt,
+      damageTaken: stats.damageTaken,
+    }));
 
   const timeText = timerEl?.textContent ?? '00:00';
   const aiAlive = enemies.filter((enemy) => enemy.tank.isAlive).length;
-
-  gameOverStatsEl.innerHTML = `
-    <div class="game-over-summary">对局时间 ${timeText} · 玩家金币 ${playerTank.coins} · AI 存活 ${aiAlive}</div>
-    <table class="game-over-table" aria-label="对局结算统计">
-      <thead>
-        <tr>
-          <th class="col-name">坦克</th>
-          <th>击杀</th>
-          <th>死亡</th>
-          <th>伤害</th>
-          <th>抗伤</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <div class="game-over-note">伤害 = 命中敌方坦克造成的实际伤害 · 抗伤 = 被敌方炮弹命中承受的实际伤害</div>`;
-}
-
-/** 弹出结算面板（胜负共用同一套面板与统计列表，仅通过 is-defeat 切换标题配色） */
-function revealGameOverPanel(playerWon: boolean, reason: string): void {
-  if (defeatBannerEl) {
-    defeatBannerEl.hidden = true;
-  }
-  if (gameOverTitleEl) {
-    gameOverTitleEl.textContent = playerWon ? '胜利' : '失败';
-  }
-  if (gameOverResultEl) {
-    gameOverResultEl.textContent = playerWon ? '玩家队获胜！' : 'AI 队获胜！';
-  }
-  if (gameOverReasonEl) {
-    gameOverReasonEl.textContent = reason;
-  }
-  // 先确保结算弹窗显示，再渲染统计列表：即使统计渲染出现异常也不会挡住结算界面
-  if (gameOverEl) {
-    gameOverEl.classList.toggle('is-defeat', !playerWon);
-    gameOverEl.hidden = false;
-  }
-  try {
-    renderGameOverStats();
-  } catch (error) {
-    console.error('结算统计渲染失败：', error);
-  }
+  showGameOverPanel({
+    playerWon,
+    reason,
+    summary: `对局时间 ${timeText} · 玩家金币 ${playerTank.coins} · AI 存活 ${aiAlive}`,
+    rows,
+  });
 }
 
 function showGameOver(team: 'player' | 'ai', reason: string): void {
@@ -1819,7 +1125,7 @@ function showGameOver(team: 'player' | 'ai', reason: string): void {
   }
   // 立即冻结对局（主循环仍会继续播放击毁粒子、飘字等视觉特效）
   gameOver = true;
-  resetMobileControls();
+  mobileControls.reset();
   aimMarker.visible = false;
   // 结束瞬间收起黄色提醒条与复活飘条
   if (maxLevelWarningEl) {
@@ -1872,10 +1178,6 @@ function checkGameOver(): void {
     showGameOver('ai', '敌方全员满级 · 玩家阵亡本局结束');
   }
 }
-
-gameOverRestartEl?.addEventListener('click', () => {
-  window.location.reload();
-});
 
 // ---------- 点击右侧列表查看坦克详细信息 ----------
 function positionDetailPanel(): void {
@@ -2031,7 +1333,7 @@ function applyLeaderboardCollapse(collapsed: boolean): void {
     selectedTankName = null;
     refreshTankSelection();
   }
-  if (settingsOpen) {
+  if (settingsState.open) {
     positionSettingsPanel();
   }
 }
@@ -2044,7 +1346,7 @@ function syncDeviceMode(collapseIfMobile = false): void {
   const changed = nextMobile !== mobileMode;
   mobileMode = nextMobile;
   if (changed) {
-    resetMobileControls();
+    mobileControls.reset();
     if (mobileMode) {
       // 进入手机模式：下一帧直接拉近镜头并对准玩家
       mobileCameraReady = false;
@@ -2099,85 +1401,47 @@ leaderboardToggleEl?.addEventListener('click', () => {
   applyLeaderboardCollapse(!leaderboardCollapsed);
 });
 
-// ---------- 设置弹窗：自动瞄准目标选择（距离最近 / 血量最少） ----------
+// ---------- 设置弹窗（面板由 Vue 组件 src/ui/SettingsPanel.vue 渲染，这里只负责状态与定位） ----------
 function positionSettingsPanel(): void {
-  if (!settingsPanelEl || !leaderboardPanelEl) {
+  if (!leaderboardPanelEl) {
     return;
   }
   const rect = leaderboardPanelEl.getBoundingClientRect();
-  settingsPanelEl.style.top = `${Math.max(12, Math.round(rect.top))}px`;
-  settingsPanelEl.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.left + 10))}px`;
+  settingsState.panelTop = Math.max(12, Math.round(rect.top));
+  settingsState.panelRight = Math.max(12, Math.round(window.innerWidth - rect.left + 10));
 }
 
 function setSettingsOpen(open: boolean): void {
-  settingsOpen = open;
-  if (settingsPanelEl) {
-    settingsPanelEl.hidden = !open;
+  settingsState.open = open;
+}
+
+// 监听设置开合：同步顶部齿轮按钮高亮 / aria，并在打开时定位、收起坦克详情
+watch(
+  () => settingsState.open,
+  (open) => {
+    settingsToggleEl?.classList.toggle('active', open);
+    settingsToggleEl?.setAttribute('aria-expanded', String(open));
     if (open) {
       positionSettingsPanel();
+      if (selectedTankName !== null) {
+        // 打开设置时收起坦克详情，避免两个弹窗重叠
+        selectedTankName = null;
+        refreshTankSelection();
+      }
     }
-  }
-  settingsToggleEl?.classList.toggle('active', open);
-  settingsToggleEl?.setAttribute('aria-expanded', String(open));
-  if (open && selectedTankName !== null) {
-    // 打开设置时收起坦克详情，避免两个弹窗重叠
-    selectedTankName = null;
-    refreshTankSelection();
-  }
-}
+  },
+);
 
 settingsToggleEl?.addEventListener('click', (event) => {
   event.stopPropagation();
-  setSettingsOpen(!settingsOpen);
-});
-
-settingsCloseEl?.addEventListener('click', () => {
-  setSettingsOpen(false);
-});
-
-aimOptionEls.forEach((button) => {
-  button.addEventListener('click', () => {
-    const mode: AimTargetMode =
-      button.dataset.aimMode === 'lowest-hp' ? 'lowest-hp' : 'nearest';
-    aimTargetMode = mode;
-    for (const option of aimOptionEls) {
-      const active = option === button;
-      option.classList.toggle('active', active);
-      option.setAttribute('aria-checked', String(active));
-    }
-  });
+  setSettingsOpen(!settingsState.open);
 });
 
 window.addEventListener('keydown', (event) => {
-  if (event.code === 'Escape' && settingsOpen) {
+  if (event.code === 'Escape' && settingsState.open) {
     setSettingsOpen(false);
   }
 });
-
-const labelAnchor = new THREE.Vector3();
-
-function updateTankLabels(): void {
-  for (const label of tankLabels) {
-    labelAnchor
-      .set(
-        label.tank.group.position.x,
-        label.isPlayer ? 3.6 : 2.5,
-        label.tank.group.position.z,
-      )
-      .project(camera);
-    const visible =
-      label.tank.isAlive &&
-      labelAnchor.z > -1 &&
-      labelAnchor.z < 1 &&
-      Math.abs(labelAnchor.x) <= 0.98 &&
-      Math.abs(labelAnchor.y) <= 0.98;
-    label.el.style.display = visible ? 'block' : 'none';
-    if (visible) {
-      label.el.style.left = `${(labelAnchor.x * 0.5 + 0.5) * window.innerWidth}px`;
-      label.el.style.top = `${(-labelAnchor.y * 0.5 + 0.5) * window.innerHeight}px`;
-    }
-  }
-}
 
 // 在场地内随机找一个合法金币点（避开木箱、坦克和其他金币）
 function findCoinSpot(): { x: number; z: number } | null {
@@ -2251,103 +1515,8 @@ for (const coin of coins) {
   }
 }
 
-// ---------- 上浮提示（金币奖励 / 伤害数字） ----------
-interface FloatingPopup {
-  el: HTMLDivElement;
-  world: THREE.Vector3;
-  age: number;
-  duration: number;
-  drift: number;
-}
-
-const rewardFloats: FloatingPopup[] = [];
-const damageFloats: FloatingPopup[] = [];
-const healFloats: FloatingPopup[] = [];
-const rewardAnchor = new THREE.Vector3();
-
-function spawnRewardFloat(
-  tank: Tank,
-  coins: number,
-  exp: number,
-  teammate: boolean,
-): void {
-  if (!labelLayer) {
-    return;
-  }
-  const el = document.createElement('div');
-  el.className = `reward-pop${teammate ? ' teammate' : ''}`;
-  el.innerHTML = `
-    <span class="reward-main"><i class="coin-ico"></i>+${coins}</span>
-    <span class="reward-exp">+${exp} EXP</span>`;
-  el.style.display = 'none';
-  labelLayer.appendChild(el);
-
-  const pos = tank.group.position;
-  // 队友提示稍微错开，避免多辆车同时上浮时完全重叠
-  const spread = teammate ? 1.1 : 0.3;
-  rewardFloats.push({
-    el,
-    world: new THREE.Vector3(
-      pos.x + (Math.random() - 0.5) * spread,
-      tank.team === 'player' ? 4.2 : 3.1,
-      pos.z + (Math.random() - 0.5) * spread,
-    ),
-    age: 0,
-    duration: teammate ? 0.95 : 1.2,
-    drift: (Math.random() - 0.5) * (teammate ? 22 : 14),
-  });
-}
-
-function spawnDamageFloat(tank: Tank, amount: number, killed: boolean): void {
-  if (!labelLayer) {
-    return;
-  }
-  const el = document.createElement('div');
-  el.className = killed ? 'damage-pop kill' : 'damage-pop';
-  // 伤害数字统一取整，避免回血等小数血量导致飘字出现长小数
-  const rounded = Math.round(amount);
-  el.textContent = killed ? `-${rounded} 击毁!` : `-${rounded}`;
-  el.style.display = 'none';
-  labelLayer.appendChild(el);
-
-  const pos = tank.group.position;
-  damageFloats.push({
-    el,
-    world: new THREE.Vector3(
-      pos.x + (Math.random() - 0.5) * 0.4,
-      tank.team === 'player' ? 3.9 : 2.9,
-      pos.z + (Math.random() - 0.5) * 0.4,
-    ),
-    age: 0,
-    duration: killed ? 1.15 : 0.9,
-    drift: (Math.random() - 0.5) * 16,
-  });
-}
-
-/** 绿色回复数字：拥有回血 buff 的坦克每秒恢复生命时上浮提示 */
-function spawnHealFloat(tank: Tank, amount: number): void {
-  if (!labelLayer) {
-    return;
-  }
-  const el = document.createElement('div');
-  el.className = 'heal-pop';
-  el.textContent = `+${amount}`;
-  el.style.display = 'none';
-  labelLayer.appendChild(el);
-
-  const pos = tank.group.position;
-  healFloats.push({
-    el,
-    world: new THREE.Vector3(
-      pos.x + (Math.random() - 0.5) * 0.9,
-      tank.team === 'player' ? 3.4 : 2.9,
-      pos.z + (Math.random() - 0.5) * 0.9,
-    ),
-    age: 0,
-    duration: 0.85,
-    drift: (Math.random() - 0.5) * 12,
-  });
-}
+// 高频飘字层（奖励 / 伤害 / 回血数字，overlay/popups.ts）
+const popups = new PopupOverlay(camera);
 
 // ---------- 被动回血 buff（如玩家初始坦克：每秒 +10 起，随等级提升） ----------
 interface RegenTracker {
@@ -2381,62 +1550,11 @@ function updateTankRegen(dt: number): void {
     if (tracker.timer >= 1) {
       const amount = Math.round(tracker.pending);
       if (amount > 0) {
-        spawnHealFloat(tank, amount);
+        popups.spawnHealFloat(tank, amount);
       }
       tracker.timer = 0;
       tracker.pending = 0;
     }
-  }
-}
-
-function updateFloatingPopups(list: FloatingPopup[], dt: number): void {
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    const popup = list[i];
-    popup.age += dt;
-    const t = popup.age / popup.duration;
-    if (t >= 1) {
-      popup.el.remove();
-      list.splice(i, 1);
-      continue;
-    }
-
-    rewardAnchor.copy(popup.world).project(camera);
-    const visible =
-      rewardAnchor.z > -1 &&
-      rewardAnchor.z < 1 &&
-      Math.abs(rewardAnchor.x) <= 1.05 &&
-      Math.abs(rewardAnchor.y) <= 1.05;
-    if (!visible) {
-      popup.el.style.display = 'none';
-      continue;
-    }
-
-    const baseX = (rewardAnchor.x * 0.5 + 0.5) * window.innerWidth;
-    const baseY = (-rewardAnchor.y * 0.5 + 0.5) * window.innerHeight;
-    const px = baseX + popup.drift * t;
-    // 从头顶状态卡上方起飘，避免遮挡名称/等级/血条
-    const py = baseY - 34 - 46 * t;
-
-    let scale: number;
-    let opacity: number;
-    if (t < 0.15) {
-      const k = t / 0.15;
-      scale = 0.65 + 0.45 * k;
-      opacity = k;
-    } else if (t < 0.65) {
-      scale = 1.1 - 0.1 * ((t - 0.15) / 0.5);
-      opacity = 1;
-    } else {
-      const k = (t - 0.65) / 0.35;
-      scale = 1;
-      opacity = 1 - k;
-    }
-
-    popup.el.style.display = 'flex';
-    popup.el.style.left = `${px.toFixed(1)}px`;
-    popup.el.style.top = `${py.toFixed(1)}px`;
-    popup.el.style.opacity = opacity.toFixed(3);
-    popup.el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
   }
 }
 
@@ -2447,7 +1565,7 @@ function pulseLevelUp(tank: Tank): void {
     void label.el.offsetWidth; // 重启动画
     label.el.classList.add('level-up');
   }
-  spawnBurst(new THREE.Vector3(tank.group.position.x, 1.3, tank.group.position.z));
+  effects.spawnBurst(new THREE.Vector3(tank.group.position.x, 1.3, tank.group.position.z));
 }
 
 function collectCoin(coin: Coin, collector: Tank): void {
@@ -2463,7 +1581,7 @@ function collectCoin(coin: Coin, collector: Tank): void {
   const leveledUpTanks: Tank[] = [];
 
   collector.addCoins(COIN_CONFIG.SELF_COINS);
-  spawnRewardFloat(collector, COIN_CONFIG.SELF_COINS, LEVEL_CONFIG.COIN_EXP, false);
+  popups.spawnRewardFloat(collector, COIN_CONFIG.SELF_COINS, LEVEL_CONFIG.COIN_EXP, false);
   if (collector.gainExp(LEVEL_CONFIG.COIN_EXP)) {
     leveledUpTanks.push(collector);
   }
@@ -2473,7 +1591,7 @@ function collectCoin(coin: Coin, collector: Tank): void {
       continue;
     }
     teammate.addCoins(COIN_CONFIG.TEAMMATE_COINS);
-    spawnRewardFloat(
+    popups.spawnRewardFloat(
       teammate,
       COIN_CONFIG.TEAMMATE_COINS,
       LEVEL_CONFIG.TEAMMATE_COIN_EXP,
@@ -2496,7 +1614,7 @@ function grantKillRewards(killer: Tank, bountyCoins: number): void {
   const leveledUpTanks: Tank[] = [];
 
   killer.addCoins(bountyCoins);
-  spawnRewardFloat(killer, bountyCoins, COMBAT_CONFIG.KILL_EXP, false);
+  popups.spawnRewardFloat(killer, bountyCoins, COMBAT_CONFIG.KILL_EXP, false);
   if (killer.gainExp(COMBAT_CONFIG.KILL_EXP)) {
     leveledUpTanks.push(killer);
   }
@@ -2506,7 +1624,7 @@ function grantKillRewards(killer: Tank, bountyCoins: number): void {
   // 击败敌人：自身回血 +KILL_HEAL（不超过生命上限），自身赏金 +KILL_BOUNTY_GAIN（封顶 KILL_BOUNTY_MAX）
   const healed = killer.heal(COMBAT_CONFIG.KILL_HEAL);
   if (healed > 0) {
-    spawnHealFloat(killer, Math.round(healed));
+    popups.spawnHealFloat(killer, Math.round(healed));
   }
   killer.bounty = Math.min(
     COMBAT_CONFIG.KILL_BOUNTY_MAX,
@@ -2518,7 +1636,7 @@ function grantKillRewards(killer: Tank, bountyCoins: number): void {
       continue;
     }
     teammate.addCoins(COMBAT_CONFIG.KILL_TEAMMATE_COINS);
-    spawnRewardFloat(
+    popups.spawnRewardFloat(
       teammate,
       COMBAT_CONFIG.KILL_TEAMMATE_COINS,
       COMBAT_CONFIG.KILL_TEAMMATE_EXP,
@@ -2553,7 +1671,7 @@ function destroyTank(target: Tank, killer: Tank): void {
   target.group.visible = false;
 
   // 击毁爆炸：火焰粒子 + 黑烟 + 地面冲击波
-  spawnTankExplosion(
+  effects.spawnTankExplosion(
     new THREE.Vector3(target.group.position.x, 0, target.group.position.z),
   );
 
@@ -2564,9 +1682,10 @@ function destroyTank(target: Tank, killer: Tank): void {
   }
 
   if (target === playerTank) {
+    autoAimLockedTarget = null;
     playerMarker.visible = false;
     aimMarker.visible = false;
-    resetMobileControls();
+    mobileControls.reset();
     mouseAimActive = false;
   } else {
     const enemy = enemies.find((item) => item.tank === target);
@@ -2619,7 +1738,7 @@ function applyShellHit(target: Tank, shell: Shell): void {
       enemy.retaliateTimer = COMBAT_CONFIG.AI_RETALIATE_TIME;
     }
   }
-  spawnDamageFloat(target, actual, killed);
+  popups.spawnDamageFloat(target, actual, killed);
   if (killed) {
     destroyTank(target, shell.owner);
   } else {
@@ -2693,26 +1812,55 @@ function updateRespawns(dt: number): void {
       }
     }
 
-    spawnBurst(new THREE.Vector3(spot.x, 1.3, spot.z));
+    effects.spawnBurst(new THREE.Vector3(spot.x, 1.3, spot.z));
     updateTankHud();
     updateRespawnCountdowns();
   }
 }
 
-/** 手机模式自动瞄准：优先最近且视线可见的存活敌方坦克 */
+/**
+ * 手机模式自动瞄准锁定目标：
+ * - nearest：优先距离最近（有视线优先，被掩体挡住会加惩罚分）
+ * - lowest-hp：优先当前血量最少（有视线优先，血量相近时选更近的）
+ * - auto：当前锁定的目标存活、在射程内且残血（HP < 最大HP 的 AUTO_AIM_EXECUTE_HP_RATIO，即 10%）时
+ *   不切换目标直到击毁/离开射程；否则选择距离最近的敌人并锁定
+ */
 function findMobileAimTarget(): Tank | null {
   if (!playerTank.isAlive) {
+    autoAimLockedTarget = null;
     return null;
+  }
+  const mode = settingsState.aimTargetMode;
+  if (mode !== lastAimTargetMode) {
+    // 切换瞄准模式时清空上一模式的锁定
+    lastAimTargetMode = mode;
+    autoAimLockedTarget = null;
   }
   const px = playerTank.group.position.x;
   const pz = playerTank.group.position.z;
+  const distanceOf = (tank: Tank): number =>
+    Math.hypot(tank.group.position.x - px, tank.group.position.z - pz);
+  const isTargetable = (tank: Tank): boolean =>
+    tank.isAlive && distanceOf(tank) <= COMBAT_CONFIG.MOBILE_AIM_RANGE;
+
+  // 自动模式：残血目标（低于 10% 生命）不改变目标，优先补刀直到击毁或离开射程
+  if (mode === 'auto') {
+    const locked = autoAimLockedTarget;
+    if (locked && isTargetable(locked)) {
+      const hpRatio = locked.hp / locked.maxHp;
+      if (hpRatio < COMBAT_CONFIG.AUTO_AIM_EXECUTE_HP_RATIO) {
+        return locked;
+      }
+    }
+  }
+
   let best: Tank | null = null;
   let bestScore = Infinity;
   for (const tank of allTanks) {
     if (tank.team === playerTank.team || !tank.isAlive) {
       continue;
     }
-    const dist = Math.hypot(tank.group.position.x - px, tank.group.position.z - pz);
+    const dist = distanceOf(tank);
     if (dist > COMBAT_CONFIG.MOBILE_AIM_RANGE) {
       continue;
     }
@@ -2722,9 +1870,9 @@ function findMobileAimTarget(): Tank | null {
       tank.group.position.x,
       tank.group.position.z,
     );
-    // 两种模式：距离最近（有视线优先）/ 血量最少（有视线优先，血量相近时选更近的）
+    // lowest-hp：血量优先；nearest / auto（非残血锁定）：距离最近优先
     const score =
-      aimTargetMode === 'lowest-hp'
+      mode === 'lowest-hp'
         ? tank.hp + (visible ? 0 : 120) + dist * 0.01
         : dist + (visible ? 0 : 12);
     if (score < bestScore) {
@@ -2732,6 +1880,7 @@ function findMobileAimTarget(): Tank | null {
       best = tank;
     }
   }
+  autoAimLockedTarget = best;
   return best;
 }
 
@@ -2782,137 +1931,8 @@ function updateCoins(dt: number): void {
 
 updateTankHud();
 
-// ---------- 左上角小地图弹窗 ----------
-const minimapToggleEl = document.getElementById('minimap-toggle');
-const minimapPanelEl = document.getElementById('minimap-panel');
-const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
-const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
-let minimapOpen = false;
-
-function drawMinimap(): void {
-  if (!minimapOpen || !minimapCtx || !minimapCanvas) {
-    return;
-  }
-  const ctx = minimapCtx;
-  const W = minimapCanvas.width;
-  const H = minimapCanvas.height;
-  // 世界坐标映射：+X 对应画面左侧、+Z 对应画面上方（与游戏俯视镜头一致）
-  const toU = (x: number): number =>
-    ((ARENA_HALF_WIDTH - x) / (ARENA_HALF_WIDTH * 2)) * W;
-  const toV = (z: number): number =>
-    ((ARENA_HALF_DEPTH - z) / (ARENA_HALF_DEPTH * 2)) * H;
-  const scaleX = W / (ARENA_HALF_WIDTH * 2);
-
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#1c2636';
-  ctx.fillRect(0, 0, W, H);
-
-  // 网格
-  ctx.strokeStyle = 'rgba(120, 144, 184, 0.18)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let gx = -ARENA_HALF_WIDTH + 8; gx < ARENA_HALF_WIDTH; gx += 8) {
-    const u = toU(gx);
-    ctx.moveTo(u, 0);
-    ctx.lineTo(u, H);
-  }
-  for (let gz = -ARENA_HALF_DEPTH + 8; gz < ARENA_HALF_DEPTH; gz += 8) {
-    const v = toV(gz);
-    ctx.moveTo(0, v);
-    ctx.lineTo(W, v);
-  }
-  ctx.stroke();
-
-  // 草丛
-  for (const bush of terrain.bushes) {
-    ctx.beginPath();
-    ctx.arc(toU(bush.x), toV(bush.z), bush.radius * scaleX, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(63, 135, 87, 0.55)';
-    ctx.fill();
-  }
-
-  // 石墙 / 未破坏木箱
-  for (const block of terrain.blocks) {
-    if (!block.active) {
-      continue;
-    }
-    const u0 = toU(block.box.max.x);
-    const u1 = toU(block.box.min.x);
-    const v0 = toV(block.box.max.z);
-    const v1 = toV(block.box.min.z);
-    ctx.fillStyle = block.kind === 'stone' ? '#7d8a9c' : '#8a5a2c';
-    ctx.fillRect(u0, v0, Math.max(2, u1 - u0), Math.max(2, v1 - v0));
-  }
-
-  // 金币
-  ctx.fillStyle = '#ffd166';
-  for (const coin of coins) {
-    if (!coin.active) {
-      continue;
-    }
-    ctx.beginPath();
-    ctx.arc(toU(coin.x), toV(coin.z), 3.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 坦克：我方（玩家/队友）青色三角，敌人红粉色三角，尖端为朝向
-  for (const tank of allTanks) {
-    if (!tank.isAlive) {
-      continue;
-    }
-    const u = toU(tank.group.position.x);
-    const v = toV(tank.group.position.z);
-    const yaw = tank.group.rotation.y;
-    const fx = -Math.sin(yaw);
-    const fy = -Math.cos(yaw);
-    const px = -fy;
-    const py = fx;
-    const isAlly = tank.team === playerTank.team;
-    const isPlayer = tank === playerTank;
-    const size = isPlayer ? 10 : 8;
-
-    ctx.beginPath();
-    ctx.moveTo(u + fx * size, v + fy * size);
-    ctx.lineTo(
-      u - fx * size * 0.65 + px * size * 0.65,
-      v - fy * size * 0.65 + py * size * 0.65,
-    );
-    ctx.lineTo(
-      u - fx * size * 0.65 - px * size * 0.65,
-      v - fy * size * 0.65 - py * size * 0.65,
-    );
-    ctx.closePath();
-    ctx.fillStyle = isAlly ? '#4de3ff' : '#ff5f8f';
-    ctx.fill();
-    ctx.lineWidth = isPlayer ? 2.4 : 1.6;
-    ctx.strokeStyle = isAlly ? '#e6fbff' : '#ffd6e4';
-    ctx.stroke();
-
-    if (isPlayer) {
-      ctx.beginPath();
-      ctx.arc(u, v, size + 5, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(77, 227, 255, 0.75)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-  }
-}
-
-function setMinimapOpen(open: boolean): void {
-  minimapOpen = open;
-  if (minimapPanelEl) {
-    minimapPanelEl.hidden = !open;
-  }
-  minimapToggleEl?.setAttribute('aria-expanded', String(open));
-  if (open) {
-    drawMinimap();
-  }
-}
-
-minimapToggleEl?.addEventListener('click', (event) => {
-  event.stopPropagation();
-  setMinimapOpen(!minimapOpen);
-});
+// ---------- 左上角小地图弹窗（overlay/minimap.ts） ----------
+const minimap = new MinimapOverlay({ terrain, coins, allTanks, playerTank });
 
 // ---------- 敌方 AI：自由活动并寻找金币 ----------
 const aiProbe = new THREE.Vector3();
@@ -3189,7 +2209,7 @@ window.addEventListener('resize', () => {
   if (mobileMode) {
     updateMobileCamera(0, true);
   }
-  if (settingsOpen) {
+  if (settingsState.open) {
     positionSettingsPanel();
   }
   if (selectedTankName !== null) {
@@ -3197,28 +2217,10 @@ window.addEventListener('resize', () => {
   }
 });
 
-/** 仅更新视觉特效（爆炸球、粒子、冲击波、炮口火光与飘字）；失败结算前的短暂停顿期间也继续播放 */
+/** 仅更新视觉特效（爆炸/粒子/炮口火光由 game/effects.ts 管理，飘字由 main.ts 的浮动提示层管理）；失败结算前的短暂停顿期间也继续播放 */
 function updateEffects(dt: number): void {
-  for (let i = bursts.length - 1; i >= 0; i -= 1) {
-    const burst = bursts[i];
-    burst.age += dt;
-    const progress = burst.age / BURST_DURATION;
-    if (progress >= 1) {
-      scene.remove(burst.mesh);
-      (burst.mesh.material as THREE.Material).dispose();
-      bursts.splice(i, 1);
-      continue;
-    }
-    burst.mesh.scale.setScalar(0.4 + progress * 4);
-    (burst.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - progress);
-  }
-  fireParticles.update(dt);
-  smokeParticles.update(dt);
-  updateShockwaves(dt);
-  updateMuzzleFlashes(dt);
-  updateFloatingPopups(rewardFloats, dt);
-  updateFloatingPopups(damageFloats, dt);
-  updateFloatingPopups(healFloats, dt);
+  effects.update(dt);
+  popups.update(dt);
 }
 
 // ---------- 主循环 ----------
@@ -3272,11 +2274,11 @@ renderer.setAnimationLoop(() => {
     turn = pressed('KeyA', 'ArrowLeft') - pressed('KeyD', 'ArrowRight');
     turretTurn = pressed('KeyQ') - pressed('KeyE');
 
-    const joyMagnitude = Math.hypot(joystickX, joystickY);
+    const joyMagnitude = Math.hypot(mobileControls.joystickX, mobileControls.joystickY);
     if (mobileMode && joyMagnitude > 0.12) {
       const magnitude = Math.min(1, joyMagnitude);
       // 摇杆向上 = 屏幕上方（世界 +Z），向右 = 屏幕右侧（世界 -X）
-      const targetYaw = Math.atan2(-joystickX, -joystickY);
+      const targetYaw = Math.atan2(-mobileControls.joystickX, -mobileControls.joystickY);
       let diff = targetYaw - playerTank.group.rotation.y;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       turn = THREE.MathUtils.clamp(diff * 2.6, -1, 1);
@@ -3372,11 +2374,9 @@ renderer.setAnimationLoop(() => {
   }
 
   // 头顶血条与等级标签跟随坦克
-  updateTankLabels();
-  // 小地图打开时实时刷新
-  if (minimapOpen) {
-    drawMinimap();
-  }
+  tankLabelLayer.update();
+  // 小地图打开时实时刷新（overlay/minimap.ts）
+  minimap.update();
   // 有坦克等待复活时刷新倒计时文字
   if (anyTankRespawning()) {
     updateRespawnCountdowns();
@@ -3386,7 +2386,7 @@ renderer.setAnimationLoop(() => {
   fireCooldown = Math.max(0, fireCooldown - dt);
   if (
     playerTank.isAlive &&
-    (keys.has('Space') || mobileAttackHeld) &&
+    (keys.has('Space') || mobileControls.attackHeld) &&
     fireCooldown === 0
   ) {
     fireShell(playerTank);
@@ -3457,19 +2457,19 @@ renderer.setAnimationLoop(() => {
     if (landing) {
       const impactPos = position.clone();
       if (hitTank) {
-        spawnBurst(impactPos);
-        spawnImpactSparks(impactPos, 10);
+        effects.spawnBurst(impactPos);
+        effects.spawnImpactSparks(impactPos, 10);
         applyShellHit(hitTank, shell);
       } else if (hitBlock) {
         if (hitBlock.kind === 'crate') {
           // 木箱：每发掉 1 点耐久（共 3 发），打碎后移除并重新计算寻路网格
           terrain.hitBlock(hitBlock);
         }
-        spawnBurst(impactPos);
-        spawnImpactSparks(impactPos, 7);
+        effects.spawnBurst(impactPos);
+        effects.spawnImpactSparks(impactPos, 7);
       } else if (hitWall) {
-        spawnBurst(impactPos);
-        spawnImpactSparks(impactPos, 6);
+        effects.spawnBurst(impactPos);
+        effects.spawnImpactSparks(impactPos, 6);
       } else {
         // 射程耗尽 / 落到地面：把落点收到最大射程处，扬尘并消失，不造成伤害
         if (outOfRange) {
@@ -3481,7 +2481,7 @@ renderer.setAnimationLoop(() => {
           }
         }
         position.y = 0.05;
-        spawnLandingDust(position);
+        effects.spawnLandingDust(position);
       }
       scene.remove(shell.mesh);
       shells.splice(i, 1);

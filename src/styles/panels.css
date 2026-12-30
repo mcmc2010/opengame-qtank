@@ -1,0 +1,401 @@
+/* 血条刻度、头顶标签、设置弹窗、坦克详情、复活飘条、结算面板 */
+/* 带刻度血条 */
+.tick-bar {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #0c1118;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.tick-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background-color: #5ee08a;
+  transition: width 0.25s ease, background-color 0.25s ease;
+}
+.tick-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(5, 8, 12, 0.92) 0,
+      rgba(5, 8, 12, 0.92) 1.5px,
+      transparent 1.5px,
+      transparent 20%
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(5, 8, 12, 0.68) 0,
+      rgba(5, 8, 12, 0.68) 1px,
+      transparent 1px,
+      transparent 10%
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(5, 8, 12, 0.45) 0,
+      rgba(5, 8, 12, 0.45) 1px,
+      transparent 1px,
+      transparent 5%
+    );
+  background-size: 100% 100%, 100% 55%, 100% 28%;
+  background-position: 0 0, 0 100%, 0 100%;
+  background-repeat: no-repeat;
+}
+#labels {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tank-label {
+  position: absolute;
+  width: 94px;
+  transform: translate(-50%, -115%);
+  padding: 3px 5px 4px;
+  border-radius: 6px;
+  background: rgba(8, 12, 18, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.tank-label.player {
+  border-color: rgba(77, 227, 255, 0.65);
+}
+.tank-label.enemy {
+  border-color: rgba(255, 143, 178, 0.5);
+}
+.tank-label.hidden {
+  border-style: dashed;
+  border-color: rgba(126, 231, 135, 0.8);
+}
+.tank-label.hidden::after {
+  content: '隐蔽';
+  position: absolute;
+  top: -10px;
+  right: -6px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #2f7d4a;
+  color: #e9fff0;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.5px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.tank-label .tank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.tank-label.player .tank-name {
+  color: #8cefff;
+}
+.tank-label.enemy .tank-name {
+  color: #ffc0d8;
+}
+.tank-label .tank-level {
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #1a1205;
+  background: #ffd166;
+}
+/* 回血 buff 角标（仅拥有该 buff 的坦克显示） */
+.tank-label .regen-chip {
+  position: absolute;
+  top: -10px;
+  left: -6px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #1f6b45;
+  border: 1px solid rgba(126, 231, 135, 0.75);
+  color: #d9ffe6;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1.5;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.tank-label .tick-bar {
+  height: 8px;
+  border-radius: 2px;
+}
+/* 设置弹窗（自动瞄准目标选择） */
+.settings-panel {
+  position: fixed;
+  right: 262px;
+  top: 18px;
+  z-index: 9;
+  width: 244px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(9, 14, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  color: #dbe4ee;
+  font-size: 12px;
+  pointer-events: auto;
+}
+.settings-panel[hidden] {
+  display: none;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.settings-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #ffd166;
+}
+.settings-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dbe4ee;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.settings-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.settings-label {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: rgba(230, 237, 243, 0.75);
+}
+.settings-options {
+  display: flex;
+  gap: 6px;
+}
+.settings-option {
+  flex: 1;
+  padding: 7px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.settings-option:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.settings-option.active {
+  background: rgba(77, 227, 255, 0.16);
+  border-color: rgba(77, 227, 255, 0.8);
+  color: #dffaff;
+}
+.settings-note {
+  margin-top: 8px;
+  font-size: 10px;
+  line-height: 1.55;
+  color: rgba(230, 237, 243, 0.45);
+}
+/* 右侧列表点击后的坦克详情卡片 */
+.detail-panel {
+  position: fixed;
+  right: 262px;
+  top: 18px;
+  z-index: 8;
+  width: 244px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(9, 14, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  color: #dbe4ee;
+  font-size: 12px;
+  pointer-events: auto;
+}
+.detail-panel[hidden] {
+  display: none;
+}
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.detail-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.detail-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+.detail-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dbe4ee;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.detail-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.detail-level-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.detail-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.hidden-chip {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.7;
+  color: #e9fff0;
+  background: #2f7d4a;
+}
+.buff-chip {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.7;
+  color: #d9ffe6;
+  background: #1f6b45;
+  border: 1px solid rgba(126, 231, 135, 0.7);
+  white-space: nowrap;
+}
+.detail-tags {
+  flex-wrap: wrap;
+}
+.respawn-chip {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.7;
+  color: #ffe1e6;
+  background: #8c2f3f;
+}
+.respawn-toast {
+  position: fixed;
+  left: 50%;
+  top: 15%;
+  transform: translateX(-50%);
+  z-index: 9;
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: rgba(110, 22, 38, 0.9);
+  border: 1px solid rgba(255, 120, 140, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.respawn-toast[hidden] {
+  display: none;
+}
+.game-over {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 9, 15, 0.62);
+  backdrop-filter: blur(3px);
+  pointer-events: auto;
+}
+.game-over[hidden] {
+  display: none;
+}
+.game-over-card {
+  width: min(640px, 92vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 24px 28px 22px;
+  border-radius: 18px;
+  text-align: center;
+  background: rgba(10, 16, 26, 0.95);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  color: #e6edf3;
+}
+.game-over-title {
+  margin-bottom: 6px;
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 6px;
+  color: #ffd166;
+  text-shadow: 0 2px 12px rgba(255, 180, 50, 0.25);
+}
+.game-over-result {
+  margin-bottom: 4px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #8cefff;
+}
+.game-over-reason {
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: rgba(255, 190, 200, 0.85);
+}

@@ -1,0 +1,424 @@
+/* 竖屏提示与大屏（≥1600px）等比放大 */
+@media (orientation: portrait) and (max-width: 900px) {
+  .rotate-hint {
+    display: flex;
+  }
+}
+/* 大屏横屏（以 1920×1080 为桌面设计基准）：等比放大 HUD/面板/标签 */
+@media (min-width: 1600px) {
+  .hud {
+    left: 28px;
+    top: 24px;
+  }
+  .hud h1 {
+    font-size: 40px;
+    letter-spacing: 6px;
+  }
+  .hud p {
+    margin-top: 9px;
+    font-size: 16px;
+  }
+  .hud kbd {
+    min-width: 26px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 14px;
+  }
+  .hud .game-timer {
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 15px;
+  }
+  .hud .game-timer b {
+    font-size: 24px;
+    letter-spacing: 2px;
+  }
+  .hud .game-timer .perf-stat {
+    gap: 4px;
+    font-size: 14px;
+  }
+  .hud .game-timer .perf-stat b {
+    font-size: 18px;
+  }
+  .hud .game-timer .perf-stat small {
+    font-size: 11px;
+  }
+  .minimap-toggle {
+    padding: 3px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .minimap-panel {
+    width: 286px;
+    margin-top: 12px;
+    padding: 10px;
+    border-radius: 12px;
+  }
+  .minimap-legend {
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  .minimap-legend .dot {
+    width: 10px;
+    height: 10px;
+  }
+  .hud .team-stats {
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 16px;
+  }
+  .team-tag {
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  .leaderboard {
+    top: 24px;
+    right: 28px;
+    width: 312px;
+    padding: 14px 16px 16px;
+    border-radius: 16px;
+  }
+  .leaderboard-head {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .leaderboard-toggle {
+    gap: 8px;
+    font-size: 15px;
+    letter-spacing: 2px;
+  }
+  .settings-toggle {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .settings-toggle svg {
+    width: 18px;
+    height: 18px;
+  }
+  .leaderboard .board-hint {
+    font-size: 12px;
+  }
+  .toggle-arrow {
+    font-size: 13px;
+  }
+  .leaderboard ol {
+    gap: 8px;
+  }
+  .leaderboard li {
+    padding: 8px 10px 9px;
+    border-radius: 9px;
+    font-size: 16px;
+  }
+  .leaderboard .row-head {
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .leaderboard .rank {
+    width: 22px;
+    font-size: 14px;
+  }
+  .leaderboard .level-tag {
+    padding: 1px 8px;
+    border-radius: 5px;
+    font-size: 14px;
+  }
+  .leaderboard .hp-text {
+    font-size: 14px;
+  }
+  .leaderboard .row-foot {
+    margin-top: 5px;
+    font-size: 12px;
+  }
+  .leaderboard .tick-bar {
+    height: 15px;
+    border-radius: 4px;
+  }
+  .detail-panel {
+    top: 24px;
+    right: 354px;
+    width: 316px;
+    padding: 18px;
+    border-radius: 16px;
+    font-size: 16px;
+  }
+  .detail-head {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .detail-title {
+    gap: 8px;
+  }
+  .detail-name {
+    font-size: 21px;
+  }
+  .detail-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 22px;
+  }
+  .detail-level-row {
+    margin-bottom: 8px;
+  }
+  .detail-tags {
+    gap: 8px;
+  }
+  .detail-panel .level-tag {
+    padding: 1px 8px;
+    border-radius: 5px;
+    font-size: 14px;
+  }
+  .hidden-chip {
+    padding: 1px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  .buff-chip {
+    padding: 1px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  .heal-pop {
+    font-size: 22px;
+  }
+  .respawn-chip {
+    padding: 1px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  .respawn-toast {
+    padding: 10px 26px;
+    font-size: 19px;
+  }
+  .damage-pop {
+    font-size: 26px;
+  }
+  .damage-pop.kill {
+    font-size: 22px;
+  }
+  .loading-content {
+    width: 560px;
+  }
+  .loading-brand {
+    margin-bottom: 16px;
+    font-size: 42px;
+    letter-spacing: 12px;
+  }
+  .loading-bar {
+    height: 18px;
+    border-width: 3px;
+  }
+  .loading-info {
+    margin-top: 12px;
+    font-size: 18px;
+  }
+  .loading-percent {
+    min-width: 64px;
+  }
+  .game-over-card {
+    width: 820px;
+    max-height: 94vh;
+    padding: 32px 38px 28px;
+    border-radius: 22px;
+  }
+  .game-over-title {
+    font-size: 44px;
+    letter-spacing: 8px;
+  }
+  .game-over-result {
+    margin-bottom: 6px;
+    font-size: 26px;
+  }
+  .game-over-reason {
+    margin-bottom: 14px;
+    font-size: 14px;
+  }
+  .max-level-warning {
+    top: 22px;
+    padding: 8px 22px;
+    font-size: 16px;
+  }
+  .defeat-banner {
+    padding: 12px 34px;
+    font-size: 26px;
+    letter-spacing: 4px;
+  }
+  .game-over-stats {
+    font-size: 16px;
+    margin-bottom: 16px;
+  }
+  .game-over-summary {
+    margin-bottom: 12px;
+    font-size: 14px;
+  }
+  .game-over-table {
+    margin-bottom: 10px;
+    font-size: 16px;
+  }
+  .game-over-table th {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .game-over-table td {
+    padding: 8px 10px;
+  }
+  .game-over-row .stat-team-dot {
+    width: 10px;
+    height: 10px;
+    margin-right: 8px;
+  }
+  .game-over-row .stat-level {
+    margin-left: 8px;
+    font-size: 12px;
+  }
+  .game-over-note {
+    margin-bottom: 20px;
+    font-size: 12px;
+  }
+  .game-over-restart {
+    padding: 13px 36px;
+    font-size: 20px;
+  }
+  .detail-hp-text {
+    font-size: 15px;
+  }
+  .detail-hp-bar {
+    height: 18px;
+    margin-bottom: 14px;
+  }
+  .detail-stats {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .stat-cell {
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+  }
+  .stat-label {
+    font-size: 13px;
+  }
+  .stat-value {
+    font-size: 24px;
+  }
+  .stat-value small {
+    margin-left: 6px;
+    font-size: 13px;
+  }
+  .stat-cell.speed .stat-value {
+    padding-top: 3px;
+    font-size: 21px;
+  }
+  .detail-exp {
+    margin-bottom: 12px;
+  }
+  .detail-bounty {
+    margin-bottom: 12px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .settings-panel {
+    width: 316px;
+    padding: 18px;
+    border-radius: 16px;
+    font-size: 16px;
+  }
+  .settings-head {
+    margin-bottom: 14px;
+  }
+  .settings-title {
+    font-size: 18px;
+  }
+  .settings-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 22px;
+  }
+  .settings-label {
+    margin-bottom: 8px;
+    font-size: 15px;
+  }
+  .settings-options {
+    gap: 10px;
+  }
+  .settings-option {
+    padding: 10px 8px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .settings-note {
+    margin-top: 12px;
+    font-size: 13px;
+  }
+  .detail-exp-head {
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+  .exp-bar {
+    height: 8px;
+    border-radius: 4px;
+  }
+  .detail-team-note {
+    padding-top: 10px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .tank-label {
+    width: 126px;
+    padding: 5px 7px 6px;
+    border-radius: 8px;
+  }
+  .tank-label .tank-head {
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: 13px;
+  }
+  .tank-label .tank-level {
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+  .tank-label .tick-bar {
+    height: 11px;
+    border-radius: 3px;
+  }
+  .tank-label.hidden::after {
+    top: -13px;
+    right: -8px;
+    padding: 0 6px;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .reward-main {
+    gap: 6px;
+    font-size: 23px;
+  }
+  .reward-main .coin-ico {
+    width: 19px;
+    height: 19px;
+    border-width: 2px;
+  }
+  .reward-exp {
+    font-size: 14px;
+  }
+  .reward-pop.teammate .reward-main {
+    font-size: 17px;
+  }
+  .reward-pop.teammate .reward-main .coin-ico {
+    width: 13px;
+    height: 13px;
+  }
+  .reward-pop.teammate .reward-exp {
+    font-size: 12px;
+  }
+  .hint {
+    right: 28px;
+    bottom: 20px;
+    font-size: 15px;
+  }
+}

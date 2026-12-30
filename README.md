@@ -2,7 +2,7 @@
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-一个基于 Three.js + TypeScript + Vite 的横屏俯视坦克对战小游戏原型。
+一个基于 Three.js + TypeScript + Vite + Vue 3 的横屏俯视坦克对战小游戏原型。游戏内核保持纯 TS，界面层使用 Vue 3（`src/ui/`）。
 
 ## 游戏画面
 
@@ -27,8 +27,9 @@
 - 炮弹射程：水平飞行并做抛物线，超过最大射程后落地扬尘消失，无法全地图攻击
 - 敌方 AI：A* 网格寻路、绕开掩体、寻找金币、互相避让与脱困；默认开启 `AutoAttack`，当前为最低级智力——平时不主动开火，只有被炮弹击中后才转向并还击攻击者；AI 炮塔/炮管会真实旋转，必须对准玩家后才开火
 - 炮塔回正：手机自动瞄准失去目标时、AI 脱离战斗时，炮管自动平滑回正到车体正前方；PC 玩家不自动回正（保留最后瞄准/手动角度）；AI 方块坦克的炮塔为独立旋转枢轴组，炮弹始终从对准目标的炮管方向射出
+- 设置（右上角齿轮）：Vue 设置弹窗，自动瞄准目标可选 `自动`（默认，排第一：当前目标残血低于 10% 时不切换目标，否则攻击最近敌人）/ `距离最近` / `血量最少`
 - 击败敌人奖励：击杀者立即回复自身生命（`KILL_HEAL = 500`），自身赏金 `+50`、上限 `250`（`KILL_BOUNTY_GAIN` / `KILL_BOUNTY_MAX`）；自身赏金是被击毁时击杀者可额外获得的悬赏，与按连续阵亡次数计算的 `KILL_COINS` 基础赏金叠加，被击毁后清零
-- 对局结束与结算：满级（Lv.10）被击毁后不再复活（永久淘汰）；一方全部淘汰、玩家满级被击毁，或**敌方 5 辆坦克全部满级时玩家阵亡**，对局立即结束（最后一种情况 HUD 顶部会显示黄色提醒条“敌方全员满级 · 玩家阵亡即结束”）；失败时先弹出红色阵亡提示“玩家阵亡 · 本局失败”，约 1 秒后再弹出结算面板；结算界面显示结束原因并按击杀 / 伤害排序列出全部 6 辆坦克的击杀、死亡、伤害与抗伤统计（由 `src/stats.ts` 的 `MatchStats` 统一记录）
+- 对局结束与结算：满级（Lv.10）被击毁后不再复活（永久淘汰）；一方全部淘汰、玩家满级被击毁，或**敌方 5 辆坦克全部满级时玩家阵亡**，对局立即结束（最后一种情况 HUD 顶部会显示黄色提醒条“敌方全员满级 · 玩家阵亡即结束”）；失败时先弹出红色阵亡提示“玩家阵亡 · 本局失败”，约 1 秒后再弹出结算面板；结算界面显示结束原因并按击杀 / 伤害排序列出全部 6 辆坦克的击杀、死亡、伤害与抗伤统计（由 `src/game/stats.ts` 的 `MatchStats` 统一记录）
 - 右侧“等级排行”实时自动排序，点击任意坦克可查看当前详细属性（攻击、护甲、移速、金币、经验、隐蔽状态等）
 - 手机模式：隐藏 Logo 与键位提示；右侧列表默认折叠、点击展开；左下虚拟摇杆、右下攻击按钮（空闲半透明，操作时变亮）；镜头拉近并平滑跟随玩家
 - 桌面端针对 1920×1080 等大屏做了 UI 等比放大适配
@@ -47,9 +48,30 @@
 ```bash
 npm install
 npm run dev      # 开发服务器（默认端口 5174）
-npm run build    # TypeScript 类型检查 + Vite 构建到 dist/
+npm run build    # vue-tsc 类型检查 + Vite 构建到 dist/
 npm run preview  # 预览构建产物
 ```
+
+## 技术栈与架构约定
+
+**分层结构**
+
+| 目录 | 职责 | 技术 |
+| --- | --- | --- |
+| `src/game/` | 纯 TS 游戏内核：配置、坦克、地形、统计、音效、资源、战斗视觉特效 `CombatEffects`、设备检测 | Three.js + TypeScript，不依赖 Vue / DOM 面板 |
+| `src/state/` | 内核 → UI 的状态桥：事件发生时把低频数据写入 Vue 响应式状态（`gameOver.ts` 结算状态、`settings.ts` 设置与自动瞄准模式） | Vue `reactive` |
+| `src/ui/` | Vue 3 界面层：加载画面、HUD、排行、详情、设置、结算、后续菜单等 | Vue 3 `<script setup lang="ts">` |
+| `src/overlay/` | 高频原生 DOM / Canvas 层（60fps）：头顶标签、飘字、小地图 Canvas、手机摇杆与攻击按钮 | 原生 DOM / Canvas |
+| `src/styles/` | 拆分后的样式：`base` / `hud` / `panels` / `overlays` / `mobile` / `responsive`，由 `index.css` 按顺序引入 | CSS |
+
+**约定**
+
+- **Vue 3**（`vue@^3.5` + `@vitejs/plugin-vue` + `vue-tsc`）只用于 `src/ui/`；不让 Vue 直接进入主循环或接触 Three.js 对象。
+- **渐进迁移**：新界面直接写在 `src/ui/`；旧界面（`index.html` + `main.ts` 中的 DOM 操作）在后续修改时顺带迁移，不要求一次性重写。目前结算面板 `GameOverPanel.vue`、设置弹窗 `SettingsPanel.vue` 已迁移完成；HUD、排行、详情、加载画面等暂留 `index.html` / `main.ts`。
+- **高频内容保留原生**：坦克头顶标签每帧跟随（`overlay/tankLabels.ts`）、飘字（`overlay/popups.ts`）、小地图 Canvas（`overlay/minimap.ts`）、摇杆旋钮（`overlay/mobileControls.ts`）不经过 Vue 响应式。
+- **特效独立**：爆炸粒子 / 冲击波 / 炮口火光等纯 Three.js 视觉特效集中在 `game/effects.ts` 的 `CombatEffects`，由主循环 `update(dt)` 驱动。
+- 挂载入口：`index.html` 中的 `<div id="vue-ui"></div>` 由 `src/ui/index.ts` 的 `mountVueUi()` 挂载，`App.vue` 作为根组件。
+- 样式入口：`index.html` 通过 `<link rel="stylesheet" href="/src/styles/index.css" />` 加载拆分后的 CSS。
 
 ## 调试（PC 端）
 
@@ -58,15 +80,27 @@ npm run preview  # 预览构建产物
 
 ## 目录结构
 
-- `src/main.ts`：游戏主循环、相机、HUD、AI 调度、金币与升级结算
-- `src/tank.ts`：坦克逻辑、FBX / OBJ 模型加载、等级与属性
-- `src/terrain.ts`：地形生成、碰撞网格、A* 寻路、视线检测
-- `src/const.ts`：基础属性、等级成长、金币与队伍奖励配置
-- `src/stats.ts`：对局统计 `MatchStats`（击杀 / 死亡 / 伤害 / 抗伤，结算界面展示）
-- `src/resources.ts`：模型与音效等资源路径统一管理
-- `src/audio.ts`：声音播放管理类 `SoundManager`（多音轨音量总线、多声部叠加、循环播放、自动解锁）
-- `src/device.ts`：手机模式 / 触屏检测
-- `src/arena.ts`：战场尺寸配置
+- `src/main.ts`：入口与对局编排——主循环、相机、AI 调度、战斗结算、金币与升级、旧版 DOM HUD/面板（后续按需继续拆分）
+- `src/game/`：纯 TS 游戏内核
+  - `const.ts`：基础属性、等级成长、金币/队伍奖励、战斗与结算配置
+  - `tank.ts`：坦克逻辑、FBX / OBJ 模型加载、等级属性、炮塔旋转与回正
+  - `terrain.ts`：地形生成、碰撞网格、A* 寻路、视线检测
+  - `arena.ts`：战场尺寸配置
+  - `effects.ts`：战斗视觉特效 `CombatEffects`（爆炸粒子、冲击波、炮口火光、扬尘）
+  - `stats.ts`：对局统计 `MatchStats`（击杀 / 死亡 / 伤害 / 抗伤）
+  - `audio.ts`：声音播放管理 `SoundManager`（多音轨、多声部、循环、自动解锁）
+  - `resources.ts`：模型、音效、启动图等资源路径统一管理
+  - `device.ts`：手机模式 / 触屏检测
+- `src/overlay/`：高频原生 DOM / Canvas 层
+  - `tankLabels.ts`：头顶标签每帧投影跟随
+  - `popups.ts`：奖励 / 伤害 / 回血飘字
+  - `minimap.ts`：小地图 Canvas 弹窗
+  - `mobileControls.ts`：手机大范围摇杆与攻击按钮
+- `src/state/`：内核 → UI 状态桥
+  - `gameOver.ts`：结算数据快照与 `showGameOverPanel()`
+  - `settings.ts`：设置状态（开合、自动瞄准模式 `auto`（默认）/ `nearest` / `lowest-hp`、弹窗定位）
+- `src/ui/`：Vue 3 界面层——`index.ts`（挂载入口）、`App.vue`（根组件）、`GameOverPanel.vue`（结算面板）、`SettingsPanel.vue`（设置弹窗：自动（默认）/ 距离最近 / 血量最少）
+- `src/styles/`：拆分后的 CSS（`index.css` 入口 + `base` / `hud` / `panels` / `overlays` / `mobile` / `responsive`）
 - `engine/`：内置 Three.js 引擎（r186dev）
 - `vendor/jsm/`：内置 FBXLoader、OBJLoader 及依赖加载器
 - `public/GameData/`：模型与资源文件

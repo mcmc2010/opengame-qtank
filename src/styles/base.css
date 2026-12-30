@@ -1,0 +1,132 @@
+/* 基础样式：重置、页面容器、Canvas、启动加载画面 */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: fixed;
+  background: #0d1117;
+  color: #e6edf3;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#app {
+  width: 100%;
+  height: 100%;
+}
+canvas {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+html.is-mobile canvas {
+  cursor: default;
+}
+/* 启动加载画面（背景图由 resources.ts 的 LOADING_BG 设置，此处为兜底渐变） */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 24px max(34px, 7vh);
+  background-color: #cbb5ff;
+  background-image: linear-gradient(160deg, #cdb8ff 0%, #e7b7f1 45%, #ffc9dd 100%);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 1;
+  transition:
+    opacity 0.45s ease,
+    visibility 0.45s ease;
+}
+.loading-screen.is-done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.loading-screen[hidden] {
+  display: none;
+}
+.loading-content {
+  width: min(440px, 72vw);
+  text-align: center;
+  filter: drop-shadow(0 4px 14px rgba(48, 24, 96, 0.35));
+}
+.loading-brand {
+  margin-bottom: 12px;
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 8px;
+  color: #fff;
+  text-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.35),
+    0 4px 16px rgba(72, 36, 140, 0.45);
+}
+.loading-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.4);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 2px 6px rgba(72, 36, 140, 0.25),
+    0 4px 16px rgba(72, 36, 140, 0.25);
+}
+.loading-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff7aa8 0%, #ffd166 55%, #6fe7ff 100%);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.6);
+  transition: width 0.12s linear;
+}
+.loading-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-shadow: 0 2px 8px rgba(72, 36, 140, 0.5);
+}
+.loading-percent {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+html.is-mobile .loading-screen {
+  padding: 0 16px max(16px, 4vh);
+}
+html.is-mobile .loading-content {
+  width: min(360px, 60vw);
+}
+html.is-mobile .loading-brand {
+  margin-bottom: 6px;
+  font-size: 20px;
+  letter-spacing: 6px;
+}
+html.is-mobile .loading-bar {
+  height: 10px;
+  border-width: 1.5px;
+}
+html.is-mobile .loading-info {
+  margin-top: 5px;
+  font-size: 10px;
+}

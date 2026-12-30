@@ -142,6 +142,11 @@ export const COMBAT_CONFIG = {
     SHELL_GRAVITY: 22,
     /** 手机自动瞄准敌人的最大距离（与炮弹射程一致） */
     MOBILE_AIM_RANGE: 28,
+    /**
+     * 自动瞄准“自动”模式：当前锁定目标血量低于其生命上限的该比例（10%）时视为残血，
+     * 不切换目标直到击毁或离开射程；否则攻击距离最近的敌人。
+     */
+    AUTO_AIM_EXECUTE_HP_RATIO: 0.1,
 } as const;
 
 /**

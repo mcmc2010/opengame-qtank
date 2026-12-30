@@ -1,0 +1,526 @@
+/* 黄色提醒条、红色阵亡提示、伤害/回血/奖励飘字、升级动画、底部提示与横屏引导 */
+/* 黄色提醒条：敌方全员满级时提示玩家“阵亡即结束”（只是预告，不是失败） */
+.max-level-warning {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(92, 66, 10, 0.92);
+  border: 1px solid rgba(255, 209, 102, 0.85);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  color: #fff3c4;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: max-level-pulse 1.6s ease-in-out infinite;
+}
+.max-level-warning[hidden] {
+  display: none;
+}
+@keyframes max-level-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.45),
+      0 0 0 rgba(255, 200, 80, 0);
+  }
+  50% {
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.45),
+      0 0 16px rgba(255, 200, 80, 0.55);
+  }
+}
+/* 红色阵亡提示：玩家阵亡瞬间弹出，约 1 秒后再弹出失败结算面板 */
+.defeat-banner {
+  position: fixed;
+  left: 50%;
+  top: 12%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 10px 28px;
+  border-radius: 999px;
+  background: rgba(150, 22, 40, 0.94);
+  border: 2px solid rgba(255, 120, 140, 0.9);
+  box-shadow:
+    0 6px 24px rgba(0, 0, 0, 0.5),
+    0 0 24px rgba(255, 80, 110, 0.45);
+  color: #fff0f2;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: defeat-drop 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.defeat-banner[hidden] {
+  display: none;
+}
+@keyframes defeat-drop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.6);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+}
+.game-over-stats {
+  margin-bottom: 16px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: rgba(230, 237, 243, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+.game-over-summary {
+  margin-bottom: 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: rgba(230, 237, 243, 0.55);
+}
+.game-over-table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.game-over-table th {
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: rgba(230, 237, 243, 0.52);
+  white-space: nowrap;
+}
+.game-over-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: #dbe4ee;
+  font-weight: 600;
+}
+.game-over-table th.col-name,
+.game-over-table td.col-name {
+  text-align: left;
+  white-space: nowrap;
+}
+.game-over-table td.num-kills {
+  color: #ffd166;
+  font-weight: 800;
+}
+.game-over-table td.num-deaths {
+  color: #ff9a9a;
+  font-weight: 700;
+}
+.game-over-table td.num-dealt {
+  color: #ff9a76;
+  font-weight: 800;
+}
+.game-over-table td.num-taken {
+  color: #8cc8ff;
+  font-weight: 800;
+}
+.game-over-table tr.is-player td {
+  background: rgba(77, 227, 255, 0.08);
+}
+.game-over-table tr.is-player td.col-name {
+  border-radius: 6px 0 0 6px;
+}
+.game-over-table tr.is-player td:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.game-over-row .stat-team-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.game-over-row .stat-team-dot.player {
+  background: #4de3ff;
+}
+.game-over-row .stat-team-dot.ai {
+  background: #ff5f8f;
+}
+.game-over-row .stat-name {
+  font-weight: 800;
+  color: #eaf2fb;
+}
+.game-over-row.is-player .stat-name {
+  color: #8cefff;
+}
+.game-over-row .stat-level {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(230, 237, 243, 0.45);
+}
+.game-over-note {
+  margin-bottom: 14px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: rgba(230, 237, 243, 0.4);
+}
+/* 手机横屏高度有限：压缩结算面板，保证 6 行统计 + 按钮尽量一屏显示 */
+html.is-mobile .game-over-card {
+  width: min(560px, 92vw);
+  max-height: 94vh;
+  padding: 12px 16px 12px;
+  border-radius: 14px;
+}
+html.is-mobile .game-over-title {
+  margin-bottom: 2px;
+  font-size: 22px;
+  letter-spacing: 4px;
+}
+html.is-mobile .game-over-result {
+  margin-bottom: 2px;
+  font-size: 14px;
+}
+html.is-mobile .game-over-reason {
+  margin-bottom: 4px;
+  font-size: 9px;
+}
+html.is-mobile .max-level-warning {
+  top: 8px;
+  padding: 4px 12px;
+  font-size: 10px;
+}
+html.is-mobile .defeat-banner {
+  top: 10%;
+  padding: 6px 16px;
+  border-width: 1.5px;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+html.is-mobile .game-over-stats {
+  margin-bottom: 6px;
+  font-size: 10px;
+  line-height: 1.5;
+}
+html.is-mobile .game-over-summary {
+  margin-bottom: 4px;
+  font-size: 9px;
+}
+html.is-mobile .game-over-table {
+  margin-bottom: 4px;
+  font-size: 10px;
+}
+html.is-mobile .game-over-table th {
+  padding: 2px 4px;
+  font-size: 9px;
+  letter-spacing: 0.5px;
+}
+html.is-mobile .game-over-table td {
+  padding: 2px 4px;
+}
+html.is-mobile .game-over-row .stat-team-dot {
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+}
+html.is-mobile .game-over-row .stat-level {
+  margin-left: 4px;
+  font-size: 8px;
+}
+html.is-mobile .game-over-note {
+  margin-bottom: 8px;
+  font-size: 8px;
+}
+html.is-mobile .game-over-restart {
+  padding: 6px 20px;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.game-over-restart {
+  padding: 10px 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 220, 225, 0.7);
+  background: linear-gradient(180deg, #ff6b86, #d93b58);
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.game-over-restart:hover {
+  filter: brightness(1.12);
+}
+.game-over-restart:active {
+  transform: scale(0.96);
+}
+/* 失败结算：与胜利共用同一套结算列表，标题与边框使用红色系区分 */
+.game-over.is-defeat .game-over-card {
+  border-color: rgba(255, 120, 140, 0.5);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(255, 90, 110, 0.12);
+}
+.game-over.is-defeat .game-over-title {
+  color: #ff7a8f;
+  text-shadow: 0 2px 12px rgba(255, 90, 110, 0.3);
+}
+.game-over.is-defeat .game-over-result {
+  color: #ffb3c0;
+}
+.damage-pop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  color: #ff5a6e;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.95),
+    0 0 8px rgba(0, 0, 0, 0.55);
+  will-change: transform, opacity;
+}
+.damage-pop.kill {
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: #ffd166;
+}
+.heal-pop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  color: #7dffa8;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.95),
+    0 0 8px rgba(60, 220, 120, 0.55);
+  will-change: transform, opacity;
+}
+.detail-panel .level-tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.6;
+  color: #1a1205;
+  background: #ffd166;
+}
+.detail-hp-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(230, 237, 243, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+.detail-hp-bar {
+  height: 13px;
+  margin-bottom: 10px;
+}
+.detail-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.stat-label {
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  color: rgba(230, 237, 243, 0.55);
+}
+.stat-value {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffd166;
+  font-variant-numeric: tabular-nums;
+}
+.stat-value small {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(230, 237, 243, 0.5);
+}
+.stat-cell.attack .stat-value {
+  color: #ff9a76;
+}
+.stat-cell.armor .stat-value {
+  color: #8cc8ff;
+}
+.stat-cell.speed .stat-value {
+  padding-top: 2px;
+  font-size: 15px;
+  color: #8ff0b8;
+}
+.stat-cell.wallet .stat-value {
+  color: #ffd166;
+}
+.detail-exp {
+  margin-bottom: 8px;
+}
+.detail-bounty {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 6px;
+  margin-bottom: 8px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(255, 209, 102, 0.08);
+  border: 1px solid rgba(255, 209, 102, 0.22);
+  font-size: 9px;
+  color: rgba(230, 237, 243, 0.68);
+  font-variant-numeric: tabular-nums;
+}
+.detail-bounty span {
+  white-space: nowrap;
+}
+.detail-bounty b {
+  color: #ffd166;
+  font-weight: 800;
+}
+.detail-exp-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 10px;
+  color: rgba(230, 237, 243, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+.exp-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #0c1118;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.exp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3ab8ff, #8cefff);
+  transition: width 0.25s ease;
+}
+.detail-team-note {
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  line-height: 1.5;
+  color: rgba(230, 237, 243, 0.48);
+}
+/* 吃到金币时上浮的奖励提示 */
+.reward-pop {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.9),
+    0 0 8px rgba(0, 0, 0, 0.5);
+}
+.reward-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.3px;
+  color: #ffd75e;
+}
+.reward-main .coin-ico {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff6c2, #ffd44d 55%, #d99500);
+  border: 1.5px solid #fff0a6;
+  box-shadow:
+    0 0 0 1px rgba(120, 70, 0, 0.55),
+    0 0 7px rgba(255, 200, 60, 0.55);
+}
+.reward-exp {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.3px;
+  color: #8ff0b8;
+}
+.reward-pop.teammate .reward-main {
+  font-size: 13px;
+  color: #ffe28a;
+}
+.reward-pop.teammate .reward-main .coin-ico {
+  width: 10px;
+  height: 10px;
+  border-width: 1px;
+}
+.reward-pop.teammate .reward-exp {
+  font-size: 9px;
+  color: rgba(143, 240, 184, 0.92);
+}
+.tank-label.level-up {
+  animation: level-pulse 0.65s ease-out;
+}
+@keyframes level-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 209, 102, 0.9), 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(255, 209, 102, 0), 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+}
+.hint {
+  position: fixed;
+  right: 18px;
+  bottom: 14px;
+  font-size: 11px;
+  color: rgba(230, 237, 243, 0.45);
+  pointer-events: none;
+}
+.rotate-hint {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(9, 13, 18, 0.84);
+  color: #e6edf3;
+  text-align: center;
+  font-size: 14px;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
+.rotate-hint .icon {
+  font-size: 44px;
+  line-height: 1;
+  color: #ffd166;
+}

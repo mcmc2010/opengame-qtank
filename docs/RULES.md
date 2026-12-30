@@ -1,7 +1,7 @@
 # QTank 游戏规则
 
 > 本文档记录当前版本已生效的玩法与数值规则，修改规则或数值时请同步更新本文档。
-> 可调参数集中定义在 `src/const.ts`，结算逻辑主要在 `src/main.ts`。
+> 可调参数集中定义在 `src/game/const.ts`，结算逻辑主要在 `src/main.ts`。
 
 ## 1. 对局与队伍
 
@@ -11,7 +11,7 @@
 
 ## 2. 坦克基础属性（Lv.1）
 
-定义位置：`src/const.ts` 的 `PLAYER_SETTINGS`、`AIPLAYER_SETTINGS`。
+定义位置：`src/game/const.ts` 的 `PLAYER_SETTINGS`、`AIPLAYER_SETTINGS`。
 
 | 属性 | 玩家初始坦克 | AI 坦克 | 说明 |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@
 
 ## 3. 等级与成长
 
-定义位置：`src/const.ts` 的 `LEVEL_CONFIG`。
+定义位置：`src/game/const.ts` 的 `LEVEL_CONFIG`。
 
 - 最高等级 **Lv.10**。
 - 升到下一级所需经验：`200 + (当前等级 - 1) × 100`，即 Lv.1→2 需 200，Lv.2→3 需 300，……，Lv.9→10 需 1000。
@@ -58,7 +58,7 @@
 
 ## 4. 金币与经验
 
-定义位置：`src/const.ts` 的 `COIN_CONFIG`、`LEVEL_CONFIG`。
+定义位置：`src/game/const.ts` 的 `COIN_CONFIG`、`LEVEL_CONFIG`。
 
 - 金币面值 10；场上同时存在 8 枚金币，被拾取后 1.5 秒在合法位置刷新。
 - 拾取金币：
@@ -69,7 +69,7 @@
 
 ## 5. 战斗与伤害
 
-定义位置：`src/const.ts` 的 `COMBAT_CONFIG`、`src/tank.ts`、`src/main.ts`。
+定义位置：`src/game/const.ts` 的 `COMBAT_CONFIG`、`src/game/tank.ts`、`src/main.ts`。
 
 - **伤害公式**：`实际伤害(未致死时) = max(1, round(炮弹伤害 - 目标护甲))`。
 - **致命一击**：若伤害超过目标剩余生命，按目标剩余生命结算实际扣血（取整显示）。
@@ -85,8 +85,13 @@
 
 - **战斗状态**（有瞄准目标或手动转动炮塔输入）：
   - 桌面玩家：鼠标在地图画布上时炮塔跟随鼠标地面点；按住 `Q` / `E` 手动转动炮塔。
-  - 手机玩家：自动锁定射程内可见的最近 / 残血敌人，炮塔平滑转向目标。
+  - 手机玩家：自动锁定射程内（≤ `MOBILE_AIM_RANGE = 28`）的敌方坦克，炮塔平滑转向目标；目标选择由“设置 → 自动瞄准”决定（见下方）。
   - AI：还手期间炮塔转向攻击者（见第 8 节）。
+- **自动瞄准目标选择（设置弹窗，Vue 组件 `SettingsPanel.vue`，选项顺序：自动 / 距离最近 / 血量最少）**：
+  - `自动`（默认，排在第一位）：**残血不换目标，否则打最近的**——当前锁定的目标存活、仍在射程内、且 `HP / 最大HP < AUTO_AIM_EXECUTE_HP_RATIO`（10%）时保持锁定不切换，直到将其击毁或它离开射程；若锁定目标血量不低于 10%（或没有有效锁定），则改为锁定距离最近的敌人（规则同“距离最近”）。
+  - `距离最近`：在射程内存活敌人中选距离最近的；有视线优先，被石墙 / 木箱 / 草丛挡住会加 12 惩罚分。
+  - `血量最少`：选当前血量最少的；有视线优先，被遮挡加 120 惩罚分，血量相近时选更近的。
+  - 锁定目标被击毁、离开射程、玩家阵亡或切换瞄准模式后，锁定会清空并按当前模式重新选择。
 - **非战斗状态**（没有瞄准目标、也没有手动转动炮塔输入）：
   - **手机玩家**（自动瞄准模式）：自动瞄准范围内没有可锁定敌人（或目标不可见、被击毁）时，炮塔以 `TURRET_RETURN_SPEED = 3.2` 弧度/秒平滑**回正到车体正前方**（`turretYaw = 0`）。
   - **AI**：还手计时结束、攻击者失效/隐蔽/被击毁时，炮塔平滑回正到车体正前方。
@@ -96,7 +101,7 @@
 
 ## 6. 击毁与奖励结算（重点）
 
-定义位置：`src/const.ts` 的 `COMBAT_CONFIG`、`getKillBountyCoins()`；`src/main.ts` 的 `destroyTank()`、`grantKillRewards()`。
+定义位置：`src/game/const.ts` 的 `COMBAT_CONFIG`、`getKillBountyCoins()`；`src/main.ts` 的 `destroyTank()`、`grantKillRewards()`。
 
 ### 6.0 设计意图：连续失败“价值跌落” + 积极游玩“正反馈”
 
@@ -172,7 +177,7 @@
 
 ### 6.5 对局统计（结算界面）
 
-定义位置：`src/stats.ts` 的 `MatchStats` 类；结算界面渲染在 `src/main.ts` 的 `renderGameOverStats()`。
+定义位置：`src/game/stats.ts` 的 `MatchStats` 类；数据快照由 `src/main.ts` 的 `revealGameOverPanel()` 组装，经状态桥 `src/state/gameOver.ts` 交给 `src/ui/GameOverPanel.vue` 渲染。
 
 `MatchStats` 为每辆参赛坦克记录四项数据（与 `Tank` 自身字段分离，死亡数等不会被连杀清零或复活重置）：
 
@@ -239,9 +244,14 @@
 
 ## 10. 数值与配置索引
 
-| 文件 | 内容 |
+| 文件 / 目录 | 内容 |
 | --- | --- |
-| `src/const.ts` | `PLAYER_SETTINGS` / `AIPLAYER_SETTINGS` 基础属性；`COIN_CONFIG` 金币与队伍奖励；`LEVEL_CONFIG` 等级、经验与成长；`COMBAT_CONFIG` 复活、击毁奖励、自身回血、自身赏金、AI 攻击与炮弹参数 |
-| `src/main.ts` | 金币拾取、升级、击毁结算（`destroyTank` / `grantKillRewards`）、回血 buff（`updateTankRegen`）、AI 还手、炮弹与游戏结束逻辑 |
-| `src/tank.ts` | 坦克属性、伤害与护甲计算（`takeHit`）、升级（`gainExp`）、回血（`heal`）、复活与自身赏金字段（`bounty`） |
-| `src/stats.ts` | 对局统计管理类 `MatchStats`：记录每辆坦克的击杀、死亡、伤害、抗伤 |
+| `src/main.ts` | 入口与对局编排：主循环、相机、AI 调度、金币拾取、升级、击毁结算（`destroyTank` / `grantKillRewards`）、回血 buff（`updateTankRegen`）、炮弹与游戏结束逻辑；旧版 DOM HUD/面板暂留此处 |
+| `src/game/` | 纯 TS 游戏内核：`const.ts`、`arena.ts`、`tank.ts`、`terrain.ts`、`stats.ts`、`audio.ts`、`resources.ts`、`device.ts`、`effects.ts`（战斗视觉特效 `CombatEffects`） |
+| `src/game/const.ts` | `PLAYER_SETTINGS` / `AIPLAYER_SETTINGS` 基础属性；`COIN_CONFIG` 金币与队伍奖励；`LEVEL_CONFIG` 等级、经验与成长；`COMBAT_CONFIG` 复活、击毁奖励、自身回血、自身赏金、AI 攻击、炮弹与失败结算延迟参数 |
+| `src/game/tank.ts` | 坦克属性、伤害与护甲计算（`takeHit`）、升级（`gainExp`）、回血（`heal`）、复活与自身赏金字段（`bounty`）、炮塔旋转/回正 |
+| `src/game/stats.ts` | 对局统计管理类 `MatchStats`：记录每辆坦克的击杀、死亡、伤害、抗伤 |
+| `src/overlay/` | 高频原生 DOM/Canvas 层（不经过 Vue 响应式）：`tankLabels.ts`（头顶标签）、`popups.ts`（奖励/伤害/回血飘字）、`minimap.ts`（小地图 Canvas 弹窗）、`mobileControls.ts`（手机摇杆与攻击按钮） |
+| `src/state/` | 内核 → UI 的状态桥：`gameOver.ts`（结算数据快照与 `showGameOverPanel()`）、`settings.ts`（设置状态与自动瞄准模式 `nearest / lowest-hp / auto`） |
+| `src/ui/` | Vue 3 界面层（`index.ts` 挂载、`App.vue`、`GameOverPanel.vue` 结算面板、`SettingsPanel.vue` 设置弹窗；后续面板按需从 `index.html` / `main.ts` 渐进迁移） |
+| `src/styles/` | 拆分后的 CSS（`index.css` 入口，按 `base / hud / panels / overlays / mobile / responsive` 顺序引入） |
