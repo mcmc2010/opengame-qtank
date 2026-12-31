@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { watch } from 'vue';
-import { MOVE_SPEED, Tank } from './game/tank';
+import { MOVE_SPEED, Tank, preloadVehicleModel } from './game/tank';
 import { Terrain, type PathPoint, type TerrainBlock } from './game/terrain';
 import { ARENA_HALF_DEPTH, ARENA_HALF_WIDTH } from './game/arena';
 import { isMobileMode, isTouchDevice } from './game/device';
@@ -13,13 +13,23 @@ import { MinimapOverlay } from './overlay/minimap';
 import { initSafeArea } from './overlay/safeArea';
 import { settingsState, type AimTargetMode } from './state/settings';
 import { SoundManager } from './game/audio';
-import { LOADING_BG, SOUND_EXPLOSION, SOUND_FIRE } from './game/resources';
+import {
+  LOADING_BG,
+  SOUND_EXPLOSION,
+  SOUND_FIRE,
+  VEHICLE_ICON_PATHS,
+  VEHICLE_IMAGE_PATHS,
+} from './game/resources';
 import { mountVueUi } from './ui';
-import { showGameOverPanel, type GameOverRow } from './state/gameOver';
+import {
+  hideGameOverPanel,
+  showGameOverPanel,
+  type GameOverRow,
+} from './state/gameOver';
+import { isAutoStartMode, lobbyState, PLAYER_VEHICLE_IDS } from './state/lobby';
 import {
   COIN_CONFIG,
   COMBAT_CONFIG,
-  DEFAULT_PLAYER_VEHICLE,
   LEVEL_CONFIG,
   VEHICLE_BASE_SETTINGS,
   VEHICLE_SETTINGS,
@@ -293,9 +303,9 @@ const terrain = new Terrain(scene);
 
 // ---------- 坦克：玩家出生在屏幕左下角，5 辆敌坦克出生在右上角 ----------
 // 屏幕左下角对应世界 (+X, -Z)，屏幕右上角对应世界 (-X, +Z)
-// 玩家默认载具：DEFAULT_PLAYER_VEHICLE = 'candy'（糖果坦克，对应 FBX 模型）
+// 玩家初始载具：读取大厅选择（默认 candy 糖果坦克，localStorage 记住上次选择）
 const playerTank = new Tank(
-  VEHICLE_SETTINGS[DEFAULT_PLAYER_VEHICLE],
+  VEHICLE_SETTINGS[lobbyState.selectedVehicle],
   'player',
 );
 {
@@ -308,6 +318,28 @@ const playerTank = new Tank(
   });
   // 玩家 FBX 模型是主要耗时项，权重最大；加载完成前保持启动画面
   addLoadingTask('正在加载玩家坦克模型…', 6, playerModelTask);
+  // 预加载其余可选载具的 FBX 模板（大厅切换载具后即时可用）与大厅 CG / 图标；
+  // 测试模式（?autostart=1）跳过大厅，不需要等待这些资源
+  if (!isAutoStartMode) {
+    const otherVehicleIds = PLAYER_VEHICLE_IDS.filter(
+      (id) => id !== lobbyState.selectedVehicle,
+    );
+    addLoadingTask(
+      '正在加载载具模型…',
+      4,
+      Promise.all(otherVehicleIds.map((id) => preloadVehicleModel(id))),
+    );
+    addLoadingTask(
+      '正在加载大厅资源…',
+      2,
+      Promise.all(
+        PLAYER_VEHICLE_IDS.flatMap((id) => [
+          preloadImage(VEHICLE_IMAGE_PATHS[id]),
+          preloadImage(VEHICLE_ICON_PATHS[id]),
+        ]),
+      ),
+    );
+  }
 }
 
 interface Enemy {
@@ -2269,6 +2301,143 @@ function updateEffects(dt: number): void {
   popups.update(dt);
 }
 
+// ---------- 大厅 ↔ 对局：对局重置与开始 ----------
+/** 重置单个 AI 的寻路 / 索敌 / 还手状态 */
+function resetEnemyForNewMatch(enemy: Enemy): void {
+  enemy.targetCoin = null;
+  enemy.path = null;
+  enemy.pathIndex = 0;
+  enemy.pathCoin = null;
+  enemy.pathTimer = 0;
+  enemy.fireCooldown = 0;
+  enemy.retaliateTarget = null;
+  enemy.retaliateTimer = 0;
+  enemy.retargetTimer = 0;
+  enemy.reverseTimer = 0;
+  enemy.avoidTimer = 0;
+  enemy.avoidTurn = 1;
+  enemy.unstickTurn = 1;
+  enemy.stuckTimer = 0;
+  enemy.lastX = enemy.tank.spawnX;
+  enemy.lastZ = enemy.tank.spawnZ;
+}
+
+/** 重置整局对局状态（返回大厅 / 开始新对局前调用，不刷新页面） */
+function resetMatchForNewGame(): void {
+  // 对局标记、弹窗与提示
+  gameOver = false;
+  hideGameOverPanel();
+  if (maxLevelWarningEl) maxLevelWarningEl.hidden = true;
+  if (respawnToastEl) respawnToastEl.hidden = true;
+  if (defeatBannerEl) defeatBannerEl.hidden = true;
+  settingsState.open = false;
+  selectedTankName = null;
+  refreshTankSelection();
+  minimap.setOpen(false);
+
+  // 输入与操控
+  keys.clear();
+  mouseAimActive = false;
+  panPointerId = null;
+  lastPanPoint = null;
+  mobileControls.reset();
+  fireCooldown = 0;
+  mobileAimTarget = null;
+  autoAimLockedTarget = null;
+  lastAimTargetMode = settingsState.aimTargetMode;
+
+  // 坦克 / AI / 统计 / 回血计时
+  for (const tank of allTanks) tank.resetForNewMatch();
+  for (const enemy of enemies) resetEnemyForNewMatch(enemy);
+  matchStats.reset();
+  for (const tank of allTanks) matchStats.register(tank);
+  regenTrackers.clear();
+
+  // 炮弹 / 金币 / 特效 / 飘字
+  for (const shell of shells) scene.remove(shell.mesh);
+  shells.length = 0;
+  for (const coin of coins) {
+    coin.active = false;
+    coin.respawnTimer = 0;
+    coin.group.visible = false;
+    if (!placeCoin(coin)) coin.respawnTimer = 0.6;
+  }
+  effects.reset();
+  popups.clear();
+
+  // 计时 / FPS
+  elapsedTime = 0;
+  lastTimerSecond = -1;
+  if (timerEl) timerEl.textContent = '00:00';
+  fpsFrames = 0;
+  fpsElapsed = 0;
+  if (fpsEl) fpsEl.textContent = '--';
+  if (frameTimeEl) frameTimeEl.textContent = '--';
+
+  // 镜头复位
+  cameraZoom = 1;
+  focusX = 0;
+  focusZ = 0;
+  fitCamera();
+  mobileCameraReady = false;
+  if (mobileMode) updateMobileCamera(0, true);
+
+  // HUD 与头顶标签
+  playerMarker.visible = true;
+  playerMarker.position.set(
+    playerTank.group.position.x,
+    0.06,
+    playerTank.group.position.z,
+  );
+  aimMarker.visible = false;
+  for (const label of tankLabels) {
+    label.el.classList.remove('hidden', 'level-up');
+    label.el.style.display = '';
+  }
+  updateTankHud();
+  tankLabelLayer.update();
+  updateRespawnCountdowns();
+}
+
+let matchStartPending = false;
+
+/** 大厅点击“开始游戏”：按当前选择切换玩家载具模型，重置对局并进入 playing 阶段 */
+async function startMatchFromLobby(): Promise<void> {
+  if (matchStartPending || lobbyState.phase === 'playing') {
+    return;
+  }
+  matchStartPending = true;
+  lobbyState.starting = true;
+  const vehicleId = lobbyState.selectedVehicle;
+  try {
+    if (playerTank.vehicleId !== vehicleId) {
+      await playerTank.setVehicle(VEHICLE_SETTINGS[vehicleId]);
+    }
+  } catch (error) {
+    console.error('切换载具模型失败，将使用占位模型继续：', error);
+  }
+  resetMatchForNewGame();
+  lobbyState.starting = false;
+  lobbyState.phase = 'playing';
+  matchStartPending = false;
+}
+
+// 监听大厅“开始游戏”请求，以及结算后返回大厅（重置整局并重新显示大厅界面）
+watch(
+  () => lobbyState.startRequestId,
+  () => {
+    void startMatchFromLobby();
+  },
+);
+watch(
+  () => lobbyState.phase,
+  (phase, previousPhase) => {
+    if (phase === 'lobby' && previousPhase === 'playing') {
+      resetMatchForNewGame();
+    }
+  },
+);
+
 // ---------- 主循环 ----------
 const clock = new THREE.Clock();
 let fireCooldown = 0;
@@ -2280,6 +2449,12 @@ renderer.setAnimationLoop(() => {
   // 启动加载画面淡出前冻结对局：只更新进度条并渲染场景，玩家初始化完成后再开始游戏
   if (!loadingDone) {
     updateLoadingScreen(dt);
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // 大厅阶段：对局尚未开始，冻结对局逻辑，只渲染场景（大厅界面由 Vue 覆盖显示）
+  if (lobbyState.phase !== 'playing') {
     renderer.render(scene, camera);
     return;
   }

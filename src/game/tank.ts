@@ -10,8 +10,14 @@ import {
   expToNextLevel,
   getLevelSettings,
 } from './const';
-import type { TeamId } from './const';
-import { TANK_MODEL_URL, TANK_OBJ_URL } from './resources';
+import type { TeamId, VehicleId } from './const';
+import { VEHICLE_MODEL_PATHS } from './resources';
+
+/** 预加载指定载具的模型模板（供大厅切换载具后即时 clone；模板按 URL 缓存） */
+export function preloadVehicleModel(vehicleId: VehicleId): Promise<THREE.Group> {
+  const url = VEHICLE_MODEL_PATHS[vehicleId];
+  return vehicleId === 'none' ? loadObjModelTemplate(url) : loadModelTemplate(url);
+}
 
 export interface TankInput {
   /** -1 后退, 0 停止, 1 前进 */
@@ -34,9 +40,6 @@ export interface Shot {
   origin: THREE.Vector3;
   direction: THREE.Vector3;
 }
-
-// 模型路径统一由 resources.ts 管理（此处保留导出以兼容旧引用）
-export { TANK_MODEL_URL, TANK_OBJ_URL };
 
 export const MOVE_SPEED = 7.5;
 const TURN_SPEED = 1.9;
@@ -72,35 +75,27 @@ const MANUAL_CONTROL_NODES = new Set([
   'CTRL_Cannon_Recoil',
 ]);
 
-// FBX 模板只解析一次，玩家与所有敌方坦克各自 clone 一份
-let modelTemplate: THREE.Group | null = null;
-let modelTemplatePromise: Promise<THREE.Group> | null = null;
+// 每种载具的 FBX / OBJ 模型模板只解析一次（按 URL 缓存），各坦克实例 clone 一份
+const fbxTemplateCache = new Map<string, Promise<THREE.Group>>();
 
 function loadModelTemplate(url: string): Promise<THREE.Group> {
-  if (modelTemplate) {
-    return Promise.resolve(modelTemplate);
+  let promise = fbxTemplateCache.get(url);
+  if (!promise) {
+    promise = new FBXLoader().loadAsync(url).catch((error: unknown) => {
+      fbxTemplateCache.delete(url);
+      throw error;
+    });
+    fbxTemplateCache.set(url, promise);
   }
-  if (!modelTemplatePromise) {
-    modelTemplatePromise = new FBXLoader()
-      .loadAsync(url)
-      .then((fbx) => {
-        modelTemplate = fbx;
-        return fbx;
-      })
-      .catch((error: unknown) => {
-        modelTemplatePromise = null;
-        throw error;
-      });
-  }
-  return modelTemplatePromise;
+  return promise;
 }
 
-// OBJ 方块坦克模板也只解析一次，供所有 AI 坦克 clone
-let objModelPromise: Promise<THREE.Group> | null = null;
+const objTemplateCache = new Map<string, Promise<THREE.Group>>();
 
 function loadObjModelTemplate(url: string): Promise<THREE.Group> {
-  if (!objModelPromise) {
-    objModelPromise = new OBJLoader()
+  let promise = objTemplateCache.get(url);
+  if (!promise) {
+    promise = new OBJLoader()
       .loadAsync(url)
       .then((group) => {
         const palette: Record<string, THREE.MeshStandardMaterial> = {
@@ -155,11 +150,12 @@ function loadObjModelTemplate(url: string): Promise<THREE.Group> {
         return group;
       })
       .catch((error: unknown) => {
-        objModelPromise = null;
+        objTemplateCache.delete(url);
         throw error;
       });
+    objTemplateCache.set(url, promise);
   }
-  return objModelPromise;
+  return promise;
 }
 
 /** 占位模型（FBX 加载完成前显示）的部件引用 */
@@ -243,9 +239,11 @@ export class Tank {
   spawnZ = 0;
   spawnYaw = 0;
 
-  private readonly baseSettings: CHARACTER_SETTING;
+  private baseSettings: CHARACTER_SETTING;
   private settings: CHARACTER_SETTING;
 
+  /** 当前挂载的模型根节点（FBX / OBJ），切换载具时用于移除旧模型 */
+  private modelRoot: THREE.Object3D | null = null;
   private placeholder: PlaceholderRig | null = null;
   private rig: FbxRig | null = null;
   /** OBJ 坦克的炮塔枢轴组（炮塔本体 / 舱盖 / 炮管 / 炮口制退器），随 turretYaw 旋转 */
@@ -465,7 +463,7 @@ export class Tank {
   }
 
   /** 异步加载 FBX 模型替换占位模型，失败时保留占位模型 */
-  async loadModel(url: string = TANK_MODEL_URL): Promise<void> {
+  async loadModel(url: string = VEHICLE_MODEL_PATHS[this.settings.Id]): Promise<void> {
     const template = await loadModelTemplate(url);
     const fbx = template.clone(true);
 
@@ -540,6 +538,7 @@ export class Tank {
     // 移除占位模型并释放其资源
     this.removePlaceholder();
     this.group.add(fbx);
+    this.modelRoot = fbx;
     this.objTurret = null;
     this.collectFlashMaterials(fbx);
     this.applyHitFlash();
@@ -551,7 +550,7 @@ export class Tank {
   }
 
   /** 异步加载 OBJ 模型替换占位模型（用于 AI 坦克，无骨骼动画） */
-  async loadObjModel(url: string = TANK_OBJ_URL): Promise<void> {
+  async loadObjModel(url: string = VEHICLE_MODEL_PATHS.none): Promise<void> {
     const template = await loadObjModelTemplate(url);
     const model = template.clone(true);
     // 模板材质被所有 AI 共享，这里为每辆坦克克隆独立材质（受击闪白互不影响）
@@ -596,8 +595,68 @@ export class Tank {
     this.rig = null;
     this.removePlaceholder();
     this.group.add(model);
+    this.modelRoot = model;
     this.collectFlashMaterials(model);
     this.applyHitFlash();
+  }
+
+  /** 重置为初始（Lv.1）对局状态：保留当前载具与模型，用于返回大厅 / 开始新对局 */
+  resetForNewMatch(): void {
+    this.level = 1;
+    this.exp = 0;
+    this.settings = getLevelSettings(this.baseSettings, 1);
+    this.hp = this.settings.HP;
+    this.coins = 0;
+    this.kills = 0;
+    this.bounty = 0;
+    this.deathStreak = 0;
+    this.eliminated = false;
+    this.respawnTimer = 0;
+    this.hidden = false;
+    this.terrainSpeedFactor = 1;
+    this.turretYaw = 0;
+    this.recoil = 0;
+    this.wheelSpin = 0;
+    this.hitFlash = 0;
+    this.applyHitFlash();
+    this.group.visible = true;
+    this.group.position.set(this.spawnX, 0, this.spawnZ);
+    this.group.rotation.y = this.spawnYaw;
+  }
+
+  /** 切换载具（大厅选择后进入对局前调用）：更新基础属性、重置状态并加载对应模型 */
+  async setVehicle(baseSettings: CHARACTER_SETTING): Promise<void> {
+    this.baseSettings = baseSettings;
+    this.resetForNewMatch();
+    this.clearModelForSwitch();
+    // 先放一个占位模型：模型加载期间/失败时仍可显示与操作
+    this.placeholder = this.buildPlaceholder();
+    this.group.add(this.placeholder.root);
+    this.collectFlashMaterials(this.placeholder.root);
+    await this.loadModel();
+  }
+
+  /** 切换载具时移除旧模型（几何体与模板共享，不释放；只释放本实例克隆的材质） */
+  private clearModelForSwitch(): void {
+    if (this.modelRoot) {
+      this.group.remove(this.modelRoot);
+      this.modelRoot.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          const materials = Array.isArray(object.material)
+            ? object.material
+            : [object.material];
+          for (const material of materials) {
+            material.dispose();
+          }
+        }
+      });
+      this.modelRoot = null;
+    }
+    this.removePlaceholder();
+    this.rig = null;
+    this.objTurret = null;
+    this.flashMaterials = [];
+    this.hitFlashApplied = false;
   }
 
   private removePlaceholder(): void {

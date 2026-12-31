@@ -74,6 +74,11 @@ export class MatchStats {
     this.recordDeath(victim);
   }
 
+  /** 清空全部统计（开始新对局前调用，随后重新 register 参赛坦克） */
+  reset(): void {
+    this.records.clear();
+  }
+
   /** 按给定顺序返回所有坦克的统计副本，供结算界面展示 */
   getEntries(tanks: Tank[]): TankStatsEntry[] {
     return tanks.map((tank) => ({ tank, stats: { ...this.get(tank) } }));

@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { gameOverState } from '../state/gameOver';
+import { gameOverState, hideGameOverPanel } from '../state/gameOver';
+import { lobbyState } from '../state/lobby';
 
 const title = computed(() => (gameOverState.playerWon ? '胜利' : '失败'));
 const resultText = computed(() =>
   gameOverState.playerWon ? '玩家队获胜！' : 'AI 队获胜！',
 );
 
-function restart(): void {
-  window.location.reload();
+/** 结算后返回大厅（不再直接重开，给玩家一个缓一缓的空隙并重新选择坦克） */
+function backToLobby(): void {
+  hideGameOverPanel();
+  lobbyState.phase = 'lobby';
 }
 </script>
 
@@ -59,8 +62,13 @@ function restart(): void {
           伤害 = 命中敌方坦克造成的实际伤害 · 抗伤 = 被敌方炮弹命中承受的实际伤害
         </div>
       </div>
-      <button id="game-over-restart" type="button" class="game-over-restart" @click="restart">
-        重新开始
+      <button
+        id="game-over-back-lobby"
+        type="button"
+        class="game-over-restart"
+        @click="backToLobby"
+      >
+        返回大厅
       </button>
     </div>
   </div>

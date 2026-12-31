@@ -39,3 +39,8 @@ export function showGameOverPanel(payload: Omit<GameOverState, 'visible'>): void
   gameOverState.rows = payload.rows;
   gameOverState.visible = true;
 }
+
+/** 隐藏结算面板（返回大厅 / 开始新对局） */
+export function hideGameOverPanel(): void {
+  gameOverState.visible = false;
+}

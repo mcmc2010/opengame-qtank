@@ -90,6 +90,23 @@ class ParticlePool {
     this.scene.add(this.mesh);
   }
 
+  /** 立即停用并隐藏全部粒子（新对局 / 返回大厅时） */
+  reset(): void {
+    for (let i = 0; i < this.items.length; i += 1) {
+      this.items[i].active = false;
+      this.dummy.position.set(0, -100, 0);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(0);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+      this.mesh.setColorAt(i, this.tmpColor.setRGB(0, 0, 0));
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
   spawn(opts: ParticleSpawn): void {
     const count = this.items.length;
     let target: Particle | null = null;
@@ -274,6 +291,27 @@ export class CombatEffects {
     // 火焰画在烟雾之上，避免烟团把火球盖住
     this.smokeParticles.mesh.renderOrder = 4;
     this.fireParticles.mesh.renderOrder = 6;
+  }
+
+  /** 清空全部正在播放的特效（返回大厅 / 开始新对局前） */
+  reset(): void {
+    for (const burst of this.bursts) {
+      this.scene.remove(burst.mesh);
+      (burst.mesh.material as THREE.Material).dispose();
+    }
+    this.bursts.length = 0;
+    for (const wave of this.shockwaves) {
+      this.scene.remove(wave.mesh);
+      (wave.mesh.material as THREE.Material).dispose();
+    }
+    this.shockwaves.length = 0;
+    for (const flash of this.muzzleFlashes) {
+      this.scene.remove(flash.group, flash.light);
+      flash.material.dispose();
+    }
+    this.muzzleFlashes.length = 0;
+    this.fireParticles.reset();
+    this.smokeParticles.reset();
   }
 
   /** 每帧更新所有战斗视觉特效（爆炸球、粒子、冲击波、炮口火光） */

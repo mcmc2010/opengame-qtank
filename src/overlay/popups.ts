@@ -109,6 +109,16 @@ export class PopupOverlay {
     });
   }
 
+  /** 移除所有飘字 DOM（新对局 / 返回大厅时） */
+  clear(): void {
+    for (const list of [this.rewardFloats, this.damageFloats, this.healFloats]) {
+      for (const popup of list) {
+        popup.el.remove();
+      }
+      list.length = 0;
+    }
+  }
+
   /** 每帧更新全部飘字（奖励 / 伤害 / 回血） */
   update(dt: number): void {
     this.updateFloatingPopups(this.rewardFloats, dt);

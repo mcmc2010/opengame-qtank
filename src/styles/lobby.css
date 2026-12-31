@@ -1,0 +1,498 @@
+/* 大厅：选择载具（CG 图展示） + 开始游戏 */
+.lobby-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 150, 190, 0.14), transparent 42%),
+    radial-gradient(circle at 82% 76%, rgba(77, 227, 255, 0.12), transparent 45%),
+    linear-gradient(160deg, #0d1726 0%, #09101a 55%, #060a11 100%);
+  overflow: hidden;
+  pointer-events: auto;
+  animation: lobby-fade-in 0.35s ease;
+}
+@keyframes lobby-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.lobby-panel {
+  width: min(1060px, 94vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px 22px;
+  border-radius: 20px;
+  background: rgba(10, 16, 26, 0.88);
+  border: 1px solid rgba(140, 220, 255, 0.2);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #e6edf3;
+}
+.lobby-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lobby-brand {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: #ffd166;
+}
+.lobby-brand span {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: rgba(230, 237, 243, 0.55);
+}
+.lobby-subtitle {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: rgba(230, 237, 243, 0.55);
+}
+.lobby-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 20px;
+  align-items: stretch;
+  min-height: 0;
+}
+.lobby-showcase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  border-radius: 16px;
+  background: linear-gradient(
+    160deg,
+    rgba(131, 100, 255, 0.22),
+    rgba(255, 140, 190, 0.14) 55%,
+    rgba(77, 227, 255, 0.1)
+  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.lobby-cg {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(54vh, 430px);
+  object-fit: contain;
+  border-radius: 12px;
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.45));
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.lobby-showcase-caption {
+  text-align: center;
+}
+.lobby-showcase-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 1px;
+}
+.lobby-showcase-name span {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffd166;
+  vertical-align: middle;
+}
+.lobby-showcase-desc {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(230, 237, 243, 0.62);
+}
+.lobby-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.lobby-section-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: rgba(230, 237, 243, 0.52);
+}
+.lobby-vehicles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lobby-vehicle-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e6edf3;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.lobby-vehicle-card:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(140, 220, 255, 0.4);
+}
+.lobby-vehicle-card.active {
+  background: linear-gradient(120deg, rgba(77, 227, 255, 0.16), rgba(77, 227, 255, 0.05));
+  border-color: rgba(77, 227, 255, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(77, 227, 255, 0.3),
+    0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.lobby-vehicle-card:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.lobby-vehicle-icon {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #131c2b;
+  -webkit-user-drag: none;
+}
+.lobby-vehicle-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lobby-vehicle-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+.lobby-vehicle-name small {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #8cefff;
+}
+.lobby-vehicle-card.active .lobby-vehicle-name {
+  color: #dffaff;
+}
+.lobby-vehicle-card.active .lobby-vehicle-name small {
+  color: #ffd166;
+}
+.lobby-vehicle-brief {
+  font-size: 10px;
+  line-height: 1.45;
+  color: rgba(230, 237, 243, 0.52);
+}
+.lobby-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.lobby-stat {
+  display: grid;
+  grid-template-columns: 42px 1fr 44px;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+}
+.lobby-stat-label {
+  color: rgba(230, 237, 243, 0.62);
+  white-space: nowrap;
+}
+.lobby-stat-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #0c121c;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.lobby-stat-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4de3ff, #8ff0b8);
+  transition: width 0.25s ease;
+}
+.lobby-stat.stat-hp .lobby-stat-bar i {
+  background: linear-gradient(90deg, #5ee08a, #b6ffcb);
+}
+.lobby-stat.stat-damage .lobby-stat-bar i {
+  background: linear-gradient(90deg, #ff8f6b, #ffd166);
+}
+.lobby-stat.stat-armor .lobby-stat-bar i {
+  background: linear-gradient(90deg, #6fb6ff, #a8dcff);
+}
+.lobby-stat.stat-range .lobby-stat-bar i {
+  background: linear-gradient(90deg, #ffd166, #ffb347);
+}
+.lobby-stat.stat-regen .lobby-stat-bar i {
+  background: linear-gradient(90deg, #8ff0b8, #4de3ff);
+}
+.lobby-stat-value {
+  text-align: right;
+  font-weight: 800;
+  color: #ffd166;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lobby-start-btn {
+  margin-top: auto;
+  padding: 11px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 240, 190, 0.85);
+  background: linear-gradient(180deg, #ffe08a, #f5b02e);
+  color: #3a2600;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  cursor: pointer;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 209, 102, 0.25),
+    0 0 18px rgba(255, 200, 80, 0.22);
+  transition:
+    filter 0.15s ease,
+    transform 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.lobby-start-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.lobby-start-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.lobby-start-btn:disabled {
+  cursor: default;
+  filter: saturate(0.6) brightness(0.85);
+}
+
+/* 手机横屏（844×390 等）：压缩为左右两栏紧凑布局，一屏放下 */
+html.is-mobile .lobby-screen {
+  padding: 8px;
+}
+html.is-mobile .lobby-panel {
+  width: min(820px, 97vw);
+  max-height: 97vh;
+  padding: 8px 12px 10px;
+  gap: 5px;
+  border-radius: 14px;
+}
+html.is-mobile .lobby-brand {
+  font-size: 18px;
+  letter-spacing: 3px;
+}
+html.is-mobile .lobby-brand span {
+  margin-left: 5px;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+html.is-mobile .lobby-subtitle {
+  font-size: 9px;
+}
+html.is-mobile .lobby-body {
+  grid-template-columns: 0.82fr 1.18fr;
+  gap: 10px;
+}
+html.is-mobile .lobby-showcase {
+  padding: 5px 8px 7px;
+  gap: 4px;
+  border-radius: 12px;
+}
+html.is-mobile .lobby-cg {
+  max-height: 226px;
+  border-radius: 10px;
+}
+html.is-mobile .lobby-showcase-name {
+  font-size: 12px;
+}
+html.is-mobile .lobby-showcase-name span {
+  margin-left: 4px;
+  padding: 1px 6px;
+  font-size: 8px;
+}
+html.is-mobile .lobby-showcase-desc {
+  margin-top: 2px;
+  font-size: 8px;
+  line-height: 1.4;
+}
+html.is-mobile .lobby-side {
+  gap: 5px;
+}
+html.is-mobile .lobby-section-title {
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+html.is-mobile .lobby-vehicles {
+  gap: 4px;
+}
+html.is-mobile .lobby-vehicle-card {
+  padding: 4px 6px;
+  gap: 6px;
+  border-radius: 9px;
+}
+html.is-mobile .lobby-vehicle-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+html.is-mobile .lobby-vehicle-name {
+  font-size: 11px;
+  gap: 4px;
+}
+html.is-mobile .lobby-vehicle-name small {
+  font-size: 8px;
+}
+html.is-mobile .lobby-vehicle-brief {
+  display: none;
+}
+html.is-mobile .lobby-stats {
+  padding: 5px 7px;
+  gap: 3px 9px;
+  border-radius: 9px;
+}
+html.is-mobile .lobby-stat {
+  grid-template-columns: 34px 1fr 34px;
+  gap: 4px;
+  font-size: 9px;
+}
+html.is-mobile .lobby-stat-bar {
+  height: 4px;
+}
+html.is-mobile .lobby-start-btn {
+  padding: 7px 14px;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+/* 大屏横屏（≥1600px）：等比放大 */
+@media (min-width: 1600px) {
+  .lobby-panel {
+    width: 1320px;
+    gap: 18px;
+    padding: 30px 34px 32px;
+    border-radius: 24px;
+  }
+  .lobby-brand {
+    font-size: 34px;
+    letter-spacing: 7px;
+  }
+  .lobby-brand span {
+    font-size: 15px;
+  }
+  .lobby-subtitle {
+    font-size: 15px;
+  }
+  .lobby-body {
+    gap: 26px;
+  }
+  .lobby-showcase {
+    padding: 14px 16px 16px;
+    gap: 12px;
+    border-radius: 20px;
+  }
+  .lobby-cg {
+    max-height: 580px;
+  }
+  .lobby-showcase-name {
+    font-size: 22px;
+  }
+  .lobby-showcase-name span {
+    padding: 2px 12px;
+    font-size: 13px;
+  }
+  .lobby-showcase-desc {
+    font-size: 14px;
+  }
+  .lobby-side {
+    gap: 14px;
+  }
+  .lobby-section-title {
+    font-size: 14px;
+  }
+  .lobby-vehicles {
+    gap: 10px;
+  }
+  .lobby-vehicle-card {
+    padding: 12px 14px;
+    gap: 14px;
+    border-radius: 16px;
+  }
+  .lobby-vehicle-icon {
+    width: 68px;
+    height: 68px;
+    border-radius: 13px;
+  }
+  .lobby-vehicle-name {
+    font-size: 18px;
+    gap: 8px;
+  }
+  .lobby-vehicle-name small {
+    font-size: 13px;
+  }
+  .lobby-vehicle-brief {
+    font-size: 13px;
+  }
+  .lobby-stats {
+    padding: 14px 16px;
+    gap: 10px 18px;
+    border-radius: 16px;
+  }
+  .lobby-stat {
+    grid-template-columns: 54px 1fr 50px;
+    gap: 9px;
+    font-size: 14px;
+  }
+  .lobby-stat-bar {
+    height: 8px;
+  }
+  .lobby-start-btn {
+    padding: 15px 36px;
+    font-size: 20px;
+    letter-spacing: 4px;
+  }
+}
