@@ -36,6 +36,7 @@ const stats = computed<VehicleStatRow[]>(() => {
   const maxHp = maxOf((v) => v.HP);
   const maxSpeed = maxOf((v) => v.Speed);
   const maxDamage = maxOf((v) => v.Damage);
+  const maxAttackSpeed = maxOf((v) => v.AttackSpeed);
   const maxArmor = maxOf((v) => v.Armor);
   const maxRange = maxOf((v) => v.Range);
   const maxRegen = maxOf((v) => v.Regen);
@@ -50,6 +51,12 @@ const stats = computed<VehicleStatRow[]>(() => {
       percent: pct(s.Speed, maxSpeed),
     },
     { key: 'damage', label: '攻击', value: `${s.Damage}`, percent: pct(s.Damage, maxDamage) },
+    {
+      key: 'attackspeed',
+      label: '攻速',
+      value: `${s.AttackSpeed.toFixed(2)}/s`,
+      percent: pct(s.AttackSpeed, maxAttackSpeed),
+    },
     { key: 'armor', label: '护甲', value: `${s.Armor}`, percent: pct(s.Armor, maxArmor) },
     { key: 'range', label: '攻击距离', value: `${s.Range}`, percent: pct(s.Range, maxRange) },
     {

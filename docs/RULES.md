@@ -16,8 +16,9 @@
 | 属性 | 经典坦克 `classic` | 糖果坦克 `candy`（玩家默认） | 占位 / AI `none` | 说明 |
 | --- | --- | --- | --- | --- |
 | HP | 1000 | 900 | 1000 | 生命上限 |
-| Speed | 1.0 | 1.5 | 1.0 | 速度倍率（基础移速 7.5） |
+| Speed | 1.0 | 1.5 | 1.0 | 速度倍率（基础移速 7.5），**不随等级成长**；后续可能改为与道具挂钩 |
 | Damage | 100 | 110 | 100 | 单发炮弹基础伤害 |
+| AttackSpeed | 1.8 | 2.5 | 1.0 | 攻击速度（发/秒），开火冷却 = `1 / AttackSpeed` 秒：经典 1.8 发/秒（约 0.56 秒/发）、糖果 2.5 发/秒（0.4 秒/发）、AI 1.0 发/秒（1 秒/发）；**不随等级成长**，后续可能改为与道具挂钩；可直接改配置 |
 | Armor | 20 | 15 | 20 | 每次受击减免的伤害 |
 | AutoAttack | false | false | true | 玩家始终手动攻击；AI 开启自动攻击（当前为最低级智力，见第 8 节） |
 | Regen | 10 | 10 | 0 | 每秒自动回血；**只有拥有该属性的坦克才有回血 buff**（见第 7 节） |
@@ -38,28 +39,29 @@
 | 属性 | 每级成长 | 计算公式 |
 | --- | --- | --- |
 | HP | +12% | `round(基础HP × (1 + 0.12 × (等级 - 1)))` |
-| Speed | +4% | `基础Speed × (1 + 0.04 × (等级 - 1))`，保留 3 位小数 |
+| Speed | +0%（不成长） | `LEVEL_CONFIG.SPEED_GROWTH = 0`；移动速度保持 Lv.1 基础值，后续可能改为与道具挂钩 |
 | Damage | +10% | `round(基础Damage × (1 + 0.10 × (等级 - 1)))` |
+| AttackSpeed | +0%（不成长） | `LEVEL_CONFIG.ATTACK_SPEED_GROWTH = 0`；攻击速度保持 Lv.1 基础值，后续可能改为与道具挂钩 |
 | Armor | +8% | `round(基础Armor × (1 + 0.08 × (等级 - 1)))` |
 | Regen | +10% | 仅基础 Regen > 0 的坦克有：`基础Regen × (1 + 0.10 × (等级 - 1))`，保留 1 位小数 |
 
 - 升级时，生命上限增加的部分会补进当前生命：`当前HP = min(新上限, 旧HP + (新上限 - 旧上限))`。
 - 满级（Lv.10）后不再获得经验，多余经验清零。
 
-各等级数值一览（以基础属性 HP 1000 / Speed 1.0 / Damage 100 / Armor 20 为例，即 `classic` 与 `none`；默认玩家载具 `candy` 的基础属性不同（HP 900 / Speed 1.5 / Damage 110 / Armor 15），按同一公式逐级计算；Regen 列按基础 10 计算）：
+各等级数值一览（以基础属性 HP 1000 / Damage 100 / Armor 20 为例，即 `classic` 与 `none`；默认玩家载具 `candy` 的基础属性不同（HP 900 / Damage 110 / Armor 15），按同一公式逐级计算；Regen 列按基础 10 计算。Speed 与 AttackSpeed 不随等级变化，始终等于各自载具的 Lv.1 基础值）：
 
-| 等级 | 升下一级所需经验 | HP | Speed | Damage | Armor | 玩家 Regen/s |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 200 | 1000 | 1.00 | 100 | 20 | 10 |
-| 2 | 300 | 1120 | 1.04 | 110 | 22 | 11 |
-| 3 | 400 | 1240 | 1.08 | 120 | 23 | 12 |
-| 4 | 500 | 1360 | 1.12 | 130 | 25 | 13 |
-| 5 | 600 | 1480 | 1.16 | 140 | 26 | 14 |
-| 6 | 700 | 1600 | 1.20 | 150 | 28 | 15 |
-| 7 | 800 | 1720 | 1.24 | 160 | 30 | 16 |
-| 8 | 900 | 1840 | 1.28 | 170 | 31 | 17 |
-| 9 | 1000 | 1960 | 1.32 | 180 | 33 | 18 |
-| 10 | 已满级 | 2080 | 1.36 | 190 | 34 | 19 |
+| 等级 | 升下一级所需经验 | HP | Damage | Armor | 玩家 Regen/s |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 200 | 1000 | 100 | 20 | 10 |
+| 2 | 300 | 1120 | 110 | 22 | 11 |
+| 3 | 400 | 1240 | 120 | 23 | 12 |
+| 4 | 500 | 1360 | 130 | 25 | 13 |
+| 5 | 600 | 1480 | 140 | 26 | 14 |
+| 6 | 700 | 1600 | 150 | 28 | 15 |
+| 7 | 800 | 1720 | 160 | 30 | 16 |
+| 8 | 900 | 1840 | 170 | 31 | 17 |
+| 9 | 1000 | 1960 | 180 | 33 | 18 |
+| 10 | 已满级 | 2080 | 190 | 34 | 19 |
 
 ## 4. 金币与经验
 
@@ -78,6 +80,7 @@
 
 - **伤害公式**：`实际伤害(未致死时) = max(1, round(炮弹伤害 - 目标护甲))`。
 - **致命一击**：若伤害超过目标剩余生命，按目标剩余生命结算实际扣血（取整显示）。
+- **开火冷却（攻击速度）**：每辆坦克的开火间隔 `fireInterval = 1 / AttackSpeed` 秒（`Tank.fireInterval`，最低保底 0.01 秒）；玩家按住空格 / 手机攻击按钮时冷却一到自动连发，快速连点不会突破上限；AI 还手开火同样使用自身 `AttackSpeed` 作为冷却。
 - 自动回血会让当前 HP 带小数；界面血量统一向上取整显示（`Math.ceil`），伤害飘字与击杀飘字统一四舍五入显示。
 - **炮弹**：
   - 水平飞行速度 `SHELL_SPEED = 42`，重力 `SHELL_GRAVITY = 22`；**最大射程取发射者坦克自身的攻击距离 `Range`**（`classic 24` / `candy 28` / `none(AI) 24`，水平距离），不再使用全局固定射程。后续新增狙击型坦克时，只需在 `VehicleId` 与 `VEHICLE_SETTINGS` 中增加新载具并配置更大的 `Range`（如 32+），炮弹 / 自动瞄准 / AI 射程会自动生效。
@@ -214,7 +217,7 @@
 - **还手触发**：AI 被敌方炮弹击中且未被击毁时，记住攻击者并进入还手状态，持续 `AI_RETALIATE_TIME = 6` 秒；期间每次再次被击中都会刷新持续时间。
 - 还手状态下：
   - 攻击者存活且未隐蔽时，炮塔朝攻击者转向（炮塔与炮管会真实旋转，车体无需掉头）；
-  - 只有同时满足：距离 ≤ AI 坦克自身攻击距离 `Range`（`none` 基础坦克为 24）、与攻击者之间有视线（石墙/木箱/草丛会阻挡）、炮塔（炮管）已对准玩家（炮塔朝向与目标方向的角度误差 < `AI_FIRE_AIM_TOLERANCE = 0.12` 弧度，约 7°）、开火冷却 `AI_FIRE_COOLDOWN = 0.9` 秒结束时，才会开火；
+  - 只有同时满足：距离 ≤ AI 坦克自身攻击距离 `Range`（`none` 基础坦克为 24）、与攻击者之间有视线（石墙/木箱/草丛会阻挡）、炮塔（炮管）已对准玩家（炮塔朝向与目标方向的角度误差 < `AI_FIRE_AIM_TOLERANCE = 0.12` 弧度，约 7°）、开火冷却结束（间隔 = `1 / 自身 AttackSpeed`，`none` 当前 1.0 发/秒 = 1 秒）时，才会开火；
   - 炮塔尚未对准前**不会开火**，避免炮管还朝别处时炮弹从侧面或车体后方（“屁股”）射出；
   - 超出射程或被挡住时只转向瞄准，不开火。
 - 非还手状态（不在战斗状态）时，炮塔平滑回正到车体正前方（见第 5.1 节）。
@@ -265,7 +268,7 @@
 | --- | --- |
 | `src/main.ts` | 入口与对局编排：主循环、相机、AI 调度、金币拾取、升级、击毁结算（`destroyTank` / `grantKillRewards`）、回血 buff（`updateTankRegen`）、炮弹与游戏结束逻辑；旧版 DOM HUD/面板暂留此处 |
 | `src/game/` | 纯 TS 游戏内核：`const.ts`、`arena.ts`、`tank.ts`、`terrain.ts`、`stats.ts`、`audio.ts`、`resources.ts`、`device.ts`、`effects.ts`（战斗视觉特效 `CombatEffects`） |
-| `src/game/const.ts` | 载具配置：`VEHICLE_CLASSIC_SETTINGS`（射程 24） / `VEHICLE_CANDY_SETTINGS`（玩家默认，射程 28） / `VEHICLE_BASE_SETTINGS`（AI，射程 24）、`VEHICLE_SETTINGS` 配置表、`DEFAULT_PLAYER_VEHICLE`（默认 `candy`）及兼容别名 `PLAYER_SETTINGS` / `AIPLAYER_SETTINGS`；`COIN_CONFIG` 金币与队伍奖励；`LEVEL_CONFIG` 等级、经验与成长；`COMBAT_CONFIG` 复活、击毁奖励、自身回血、自身赏金、AI 开火间隔、炮弹速度/重力与失败结算延迟参数 |
+| `src/game/const.ts` | 载具配置：`VEHICLE_CLASSIC_SETTINGS`（射程 24） / `VEHICLE_CANDY_SETTINGS`（玩家默认，射程 28） / `VEHICLE_BASE_SETTINGS`（AI，射程 24），均含 `AttackSpeed`（发/秒，可自行设置）与射程；`VEHICLE_SETTINGS` 配置表、`DEFAULT_PLAYER_VEHICLE`（默认 `candy`）及兼容别名 `PLAYER_SETTINGS` / `AIPLAYER_SETTINGS`；`COIN_CONFIG` 金币与队伍奖励；`LEVEL_CONFIG` 等级、经验与成长（`SPEED_GROWTH` / `ATTACK_SPEED_GROWTH` 当前均为 0，速度与攻速不随等级成长）；`COMBAT_CONFIG` 复活、击毁奖励、自身回血、自身赏金、炮弹速度/重力与失败结算延迟参数 |
 | `src/game/tank.ts` | 坦克属性、伤害与护甲计算（`takeHit`）、升级（`gainExp`）、回血（`heal`）、复活与自身赏金字段（`bounty`）、炮塔旋转/回正 |
 | `src/game/stats.ts` | 对局统计管理类 `MatchStats`：记录每辆坦克的击杀、死亡、伤害、抗伤 |
 | `src/overlay/` | 高频原生 DOM/Canvas 层（不经过 Vue 响应式）：`tankLabels.ts`（头顶标签）、`popups.ts`（奖励/伤害/回血飘字）、`minimap.ts`（小地图 Canvas 弹窗）、`mobileControls.ts`（手机摇杆与攻击按钮） |

@@ -263,6 +263,9 @@
 .lobby-stat.stat-damage .lobby-stat-bar i {
   background: linear-gradient(90deg, #ff8f6b, #ffd166);
 }
+.lobby-stat.stat-attackspeed .lobby-stat-bar i {
+  background: linear-gradient(90deg, #ff9a76, #ffb86b);
+}
 .lobby-stat.stat-armor .lobby-stat-bar i {
   background: linear-gradient(90deg, #6fb6ff, #a8dcff);
 }

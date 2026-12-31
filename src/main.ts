@@ -1310,21 +1310,25 @@ function renderTankDetail(): void {
         <span class="stat-label">攻击</span>
         <span class="stat-value">${tank.damage}</span>
       </div>
+      <div class="stat-cell attackspeed">
+        <span class="stat-label">攻击速度</span>
+        <span class="stat-value">${tank.attackSpeed.toFixed(2)}<small>发/秒</small></span>
+      </div>
       <div class="stat-cell armor">
         <span class="stat-label">护甲</span>
         <span class="stat-value">${tank.armor}</span>
       </div>
-      <div class="stat-cell range">
-        <span class="stat-label">攻击距离</span>
-        <span class="stat-value">${tank.attackRange}</span>
+      <div class="stat-cell wallet">
+        <span class="stat-label">金币</span>
+        <span class="stat-value">${tank.coins}</span>
       </div>
       <div class="stat-cell speed">
         <span class="stat-label">移动速度</span>
         <span class="stat-value">${tank.speed.toFixed(2)}×<small>${(MOVE_SPEED * tank.speed).toFixed(1)}</small></span>
       </div>
-      <div class="stat-cell wallet">
-        <span class="stat-label">金币</span>
-        <span class="stat-value">${tank.coins}</span>
+      <div class="stat-cell range">
+        <span class="stat-label">攻击距离</span>
+        <span class="stat-value">${tank.attackRange}</span>
       </div>
     </div>
     <div class="detail-exp">
@@ -2198,7 +2202,7 @@ function updateEnemy(enemy: Enemy, dt: number): void {
           enemy.fireCooldown === 0
         ) {
           fireShell(enemyTank);
-          enemy.fireCooldown = COMBAT_CONFIG.AI_FIRE_COOLDOWN;
+          enemy.fireCooldown = enemyTank.fireInterval;
         }
       }
     }
@@ -2611,7 +2615,7 @@ renderer.setAnimationLoop(() => {
     fireCooldown === 0
   ) {
     fireShell(playerTank);
-    fireCooldown = 0.35;
+    fireCooldown = playerTank.fireInterval;
   }
 
   // 炮弹：水平飞行 + 抛物线，超过最大射程后落地消失（不再能打穿全地图）

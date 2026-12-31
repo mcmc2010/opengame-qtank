@@ -312,6 +312,10 @@
     padding-top: 3px;
     font-size: 21px;
   }
+  .stat-cell.attackspeed .stat-value {
+    padding-top: 3px;
+    font-size: 21px;
+  }
   .detail-exp {
     margin-bottom: 12px;
   }

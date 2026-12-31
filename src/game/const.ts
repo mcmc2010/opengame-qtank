@@ -12,6 +12,13 @@ export class CHARACTER_SETTING {
     HP: number;
     Speed: number;
     Damage: number;
+    /**
+     * 攻击速度（发/秒）：每秒可开火的次数，实际开火冷却 = 1 / AttackSpeed 秒。
+     * 例如 1.0 表示正常 1 秒 1 发，2.86 表示约 0.35 秒 1 发。
+     * 玩家与 AI 的开火冷却都统一读取该属性；由各载具基础配置决定，不随等级成长
+     * （LEVEL_CONFIG.ATTACK_SPEED_GROWTH 当前为 0），后续可能改为与道具挂钩。
+     */
+    AttackSpeed: number;
     /** 护甲：降低受到的伤害（每次受击减免 = 护甲值，最低造成 1 点伤害） */
     Armor: number;
     /**
@@ -39,6 +46,7 @@ export class CHARACTER_SETTING {
         HP: number,
         Speed: number,
         Damage: number,
+        AttackSpeed = 2.86,
         Armor = 0,
         AutoAttack = true,
         Regen = 0,
@@ -48,6 +56,7 @@ export class CHARACTER_SETTING {
         this.HP = HP;
         this.Speed = Speed;
         this.Damage = Damage;
+        this.AttackSpeed = AttackSpeed;
         this.Armor = Armor;
         this.AutoAttack = AutoAttack;
         this.Regen = Regen;
@@ -60,6 +69,7 @@ export class CHARACTER_SETTING {
             this.HP,
             this.Speed,
             this.Damage,
+            this.AttackSpeed,
             this.Armor,
             this.AutoAttack,
             this.Regen,
@@ -74,6 +84,8 @@ export const VEHICLE_CLASSIC_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING
     1000,
     1.0,
     100,
+    // 攻击速度（发/秒）：1.0 = 1 秒 1 发，2.0 = 0.5 秒 1 发
+    1.8,
     20,
     false,
     // 回血
@@ -88,6 +100,8 @@ export const VEHICLE_CANDY_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
     900,
     1.5,
     110,
+    // 攻击速度（发/秒）：1.0 = 1 秒 1 发，2.5 = 0.4 秒 1 发
+    2.5,
     15,
     false,
     // 回血
@@ -107,6 +121,8 @@ export const VEHICLE_BASE_SETTINGS: CHARACTER_SETTING = new CHARACTER_SETTING(
     1000,
     1.0,
     100,
+    // 攻击速度（发/秒）：1.0 = 1 秒 1 发
+    1.0,
     20,
     true,
     // 回血
@@ -158,8 +174,11 @@ export const LEVEL_CONFIG = {
     EXP_GROWTH_PER_LEVEL: 100,
     /** 每升一级，基于 1 级属性的成长比例 */
     HP_GROWTH: 0.12,
-    SPEED_GROWTH: 0.04,
+    /** 移动速度不随等级成长（0）；后续可能改为与道具挂钩 */
+    SPEED_GROWTH: 0,
     DAMAGE_GROWTH: 0.1,
+    /** 攻击速度不随等级成长（0）；后续可能改为与道具挂钩 */
+    ATTACK_SPEED_GROWTH: 0,
     ARMOR_GROWTH: 0.08,
     /** 拥有回血 buff 的坦克：每升一级，每秒回血量的成长比例 */
     REGEN_GROWTH: 0.1,
@@ -185,8 +204,6 @@ export const COMBAT_CONFIG = {
     KILL_HEAL: 500,
     KILL_BOUNTY_GAIN: 50,
     KILL_BOUNTY_MAX: 250,
-    /** AI 自动攻击（AutoAttack=true 时生效）的开火间隔（射程取 AI 坦克自身 Range） */
-    AI_FIRE_COOLDOWN: 0.9,
     /** AI 开火时炮塔（炮管）方向与目标方向允许的最大角度误差（弧度，约 7°） */
     AI_FIRE_AIM_TOLERANCE: 0.12,
     /** 最低级智力 AI：被敌方炮弹击中后的还手持续时间（秒），期间瞄准并还击攻击者 */
@@ -241,6 +258,9 @@ export function getLevelSettings(
         Math.round(base.HP * (1 + LEVEL_CONFIG.HP_GROWTH * lv)),
         Number((base.Speed * (1 + LEVEL_CONFIG.SPEED_GROWTH * lv)).toFixed(3)),
         Math.round(base.Damage * (1 + LEVEL_CONFIG.DAMAGE_GROWTH * lv)),
+        Number(
+            (base.AttackSpeed * (1 + LEVEL_CONFIG.ATTACK_SPEED_GROWTH * lv)).toFixed(3)
+        ),
         Math.round(base.Armor * (1 + LEVEL_CONFIG.ARMOR_GROWTH * lv)),
         base.AutoAttack,
         regen,

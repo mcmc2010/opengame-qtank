@@ -341,6 +341,16 @@ export class Tank {
     return this.settings.Damage;
   }
 
+  /** 当前等级的攻击速度（发/秒） */
+  get attackSpeed(): number {
+    return this.settings.AttackSpeed;
+  }
+
+  /** 两次开火之间的冷却时间（秒）：1 / 攻击速度，最低保底 0.01 秒 */
+  get fireInterval(): number {
+    return 1 / Math.max(0.01, this.settings.AttackSpeed);
+  }
+
   /** 当前等级的护甲 */
   get armor(): number {
     return this.settings.Armor;

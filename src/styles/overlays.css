@@ -365,6 +365,11 @@ html.is-mobile .game-over-restart {
 .stat-cell.attack .stat-value {
   color: #ff9a76;
 }
+.stat-cell.attackspeed .stat-value {
+  padding-top: 2px;
+  font-size: 15px;
+  color: #ffb86b;
+}
 .stat-cell.armor .stat-value {
   color: #8cc8ff;
 }
